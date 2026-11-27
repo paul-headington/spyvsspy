@@ -1,4 +1,4 @@
-name: Test & Build
+﻿name: Test & Build
 
 on:
   push:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   test:
-    name: EditMode tests
+    name: Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,7 @@ jobs:
           restore-keys: Library-
       - uses: game-ci/unity-test-runner@v4
         with:
-          testMode: editmode
+          testMode: all
           githubToken: ${{ secrets.GITHUB_TOKEN }}
 
   build:

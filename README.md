@@ -13,6 +13,35 @@ Top-down 2D online social-deduction game. See [docs/PLAN.md](docs/PLAN.md) for t
 2. Open the folder in Unity Hub → *Add project from disk*.
 3. Open `Assets/_Project/Scenes/Bootstrap.unity`.
 
+## Playing the prototype (M1)
+
+Pressing Play always starts from the Bootstrap scene (toggle: **Spy → Play From Bootstrap**).
+Bootstrap signs in to Unity services, then shows the main menu.
+
+**Test with several players on one PC:**
+
+1. *Window → Multiplayer → Multiplayer Play Mode*, enable 1–3 virtual players.
+2. Press Play. In the main editor click **Host game**, then note the room code (top-left).
+3. In each virtual player window enter the code and click **Join**.
+4. Move with WASD / arrows / gamepad stick. Each player has a unique colour and name label.
+
+**Test across machines:** make a build (*File → Build Profiles*), host on one machine, join by code on another.
+Relay handles the connection, so no port forwarding is needed.
+
+Requires the project to be linked to Unity Cloud with **Relay** and **Lobby** enabled in the Unity Cloud dashboard.
+
+### How it fits together
+
+| Piece | Where |
+|---|---|
+| Services sign-in (anonymous) | `Scripts/Networking/ServicesBootstrap.cs` (Bootstrap scene) |
+| Host / join by code / leave (Lobby + Relay) | `Scripts/Networking/SessionManager.cs` |
+| Spawn players after their scene sync | `Scripts/Networking/PlayerSpawner.cs` (Game scene) |
+| Movement (owner-authoritative NetworkTransform) | `Scripts/Player/PlayerController.cs`, `Prefabs/Player.prefab` |
+| Name + colour (host-assigned) | `Scripts/Player/PlayerIdentity.cs` |
+| Greybox 3×3 room map (built at runtime) | `Scripts/Map/GreyboxMap.cs` |
+| Prototype menus / HUD (IMGUI, replaced in M5) | `Scripts/UI/` |
+
 ## Stack
 
 | Area | Package |
