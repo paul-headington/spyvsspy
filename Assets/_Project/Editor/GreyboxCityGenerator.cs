@@ -4,28 +4,29 @@ using Spy.Map;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.Tilemaps;
 
 namespace Spy.EditorTools
 {
     /// <summary>
-    /// Generates the greybox city, building interiors, areas, doors and spawn points in the Game scene.
-    /// Menu: Spy → Greybox → Rebuild City. Re-running replaces World/Areas/Doors/SpawnPoints.
+    /// Generates the city, building interiors, building art, block backdrops, alley decorations, areas, doors and
+    /// spawn points in the Game scene. Menu: Spy → Greybox → Rebuild City. Re-running replaces
+    /// World/BuildingArt/Decorations/Areas/Doors/SpawnPoints.
     ///
-    /// Spacing is generous on purpose: final building art will be drawn taller than its footprint
-    /// (extending north), so every building keeps clear space behind it where players can't get lost.
+    /// All buildings share one world scale (calibrated per image so storeys line up), and each block is packed from
+    /// the buildings' natural widths with alleys taking up the slack. Every lot is solid for the block's full depth,
+    /// and a backdrop of rear rooftops fills the space behind shorter buildings, so nothing walkable hides behind art.
     /// </summary>
     public static class GreyboxCityGenerator
     {
         // ---------- Layout (tiles) ----------
         const int BlocksX = 4, BlocksY = 3;
-        const int BlockW = 24, BlockH = 20;   // includes the pavement ring
+        const int BlockW = 32, BlockH = 20;   // includes the pavement ring
         const int Road = 6;                   // road width between blocks
         const int Pavement = 2;               // pavement ring inside each block
-        const int FrontMargin = 2;            // space between pavement and a building's front (door side)
-        const int BuildingH = 8;              // leaves BlockH - Pavement - FrontMargin - BuildingH = 8 clear rows behind
-        const int SmallW = 6, SmallGap = 6;   // two small buildings per ordinary block
-        const int EnterableW = 12;            // one enterable building per block
+        const int InnerW = BlockW - Pavement * 2, InnerH = BlockH - Pavement * 2; // 28 × 16 built-up area
+        const float AlleyW = 2.4f;            // alley width: three player widths (players are 0.8 wide)
         const int InteriorGap = 30;           // distance from the city's east edge to the interiors
 
         const int CityW = BlocksX * BlockW + (BlocksX + 1) * Road;
@@ -35,21 +36,89 @@ namespace Spy.EditorTools
 
         const string ScenePath = "Assets/_Project/Scenes/Game.unity";
         const string TileDir = "Assets/_Project/Art/Greybox/Tiles/";
+        const string ArtDir = "Assets/_Project/Art/";
+        const string RendererPath = "Assets/_Project/Settings/Rendering/Renderer2D.asset";
+        const string PlayerPrefabPath = "Assets/_Project/Prefabs/Player.prefab";
+
+        // ---------- Building art (Art/Buildings/buildings.json) ----------
+        //
+        // Every building image is painted over a block-out template (tools/make-building-templates.ps1) and snapped
+        // onto it (tools/normalise-building-art.ps1), so all of them share one scale: templatePixelsPerTile, with the
+        // building's base line TemplateMargin px above the bottom of the canvas and centred horizontally.
+
+        const string ManifestPath = "Assets/_Project/Art/Buildings/buildings.json";
+        const int TemplateMargin = 16;   // must match tools/building-template.ps1
+
+        [System.Serializable]
+        class BuildingManifest
+        {
+            public float templatePixelsPerTile;
+            public BuildingEntry[] buildings;
+        }
+
+        [System.Serializable]
+        class BuildingEntry
+        {
+            public string art, kind;
+            public float widthTiles;
+            public int storeys;
+        }
+
+        static BuildingManifest _manifest;
+        static string[] ShopArt;                          // street-front shop names
+        static (string name, int storeys)[] RearArt;      // rear buildings packed behind the street front
+
+        static void LoadManifest()
+        {
+            _manifest = JsonUtility.FromJson<BuildingManifest>(File.ReadAllText(ManifestPath));
+            var shops = new List<string>();
+            var rear = new List<(string, int)>();
+            foreach (var b in _manifest.buildings)
+            {
+                var name = Path.GetFileName(b.art);
+                if (b.kind == "shop") shops.Add(name);
+                else if (b.kind == "rear") rear.Add((name, b.storeys));
+            }
+            ShopArt = shops.ToArray();
+            RearArt = rear.ToArray();
+        }
+
+        static BuildingEntry Entry(string relativePath)
+        {
+            foreach (var b in _manifest.buildings)
+                if ($"Buildings/{b.art}.png" == relativePath) return b;
+            throw new System.Exception($"{relativePath} is not in {ManifestPath}");
+        }
+
+        /// <summary>Sorting order for things hung above street level (washing lines): over players and buildings.</summary>
+        const int OverheadOrder = 5;
 
         static readonly Dictionary<string, Tile> Tiles = new();
+        static readonly Dictionary<string, ImportedSprite> SpriteCache = new();
         static Tilemap _ground, _walls;
-        static Transform _areas, _doors, _spawns;
+        static Transform _art, _decor, _areas, _doors, _spawns;
+        static int _shopIndex, _alleyIndex, _blockIndex, _rearIndex;
+
+        struct ImportedSprite
+        {
+            public Sprite Sprite;
+            public Rect Visible;        // opaque rect relative to the pivot, world units
+            public float BaseWidth;     // building base width, world units
+            public float Ppu;
+            public float BottomPadding; // transparent rows below the opaque part, world units
+            public float TextureHeight; // full texture height, world units
+        }
 
         [MenuItem("Spy/Greybox/Rebuild City")]
         public static void RebuildFromMenu()
         {
-            if (!EditorUtility.DisplayDialog("Rebuild greybox city",
-                    "Regenerate the Game scene's World tilemaps, Areas, Doors and SpawnPoints?\nHand edits to them will be lost.",
+            if (!EditorUtility.DisplayDialog("Rebuild city",
+                    "Regenerate the Game scene's World tilemaps, BuildingArt, Decorations, Areas, Doors and SpawnPoints?\nHand edits to them will be lost.",
                     "Rebuild", "Cancel")) return;
             Rebuild();
         }
 
-        /// <summary>Batch mode entry point (also saves docs/m2-city-map.png).</summary>
+        /// <summary>Batch mode entry point (also saves the docs snapshots).</summary>
         public static void RebuildBatch()
         {
             try
@@ -67,27 +136,63 @@ namespace Spy.EditorTools
 
         public static void Rebuild()
         {
+            SpriteCache.Clear();
+            LoadManifest();
             LoadOrCreateTiles();
+            CreateTrims();
+            ConfigureYSorting();
 
             var scene = EditorSceneManager.OpenScene(ScenePath);
-            foreach (var name in new[] { "World", "Areas", "Doors", "SpawnPoints", "Map" })
+            foreach (var name in new[] { "World", "BuildingArt", "Decorations", "Areas", "Doors", "SpawnPoints", "Map" })
             {
                 var old = GameObject.Find(name);
                 if (old != null) Object.DestroyImmediate(old);
             }
 
             var grid = new GameObject("World").AddComponent<Grid>();
-            _ground = CreateTilemap(grid, "Ground", -10, collide: false);
-            _walls = CreateTilemap(grid, "Walls", 0, collide: true);
+            _ground = CreateTilemap(grid, "Ground", -10, collide: false, visible: true);
+            _walls = CreateTilemap(grid, "Walls", -1, collide: true, visible: true);
+
+            _art = new GameObject("BuildingArt").transform;
+            _decor = new GameObject("Decorations").transform;
             _areas = new GameObject("Areas").transform;
             _doors = new GameObject("Doors").transform;
             _spawns = new GameObject("SpawnPoints").transform;
+            _shopIndex = 0;
+            _alleyIndex = 0;
+            _blockIndex = 0;
+            _rearIndex = 0;
 
             PaintCity();
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            Debug.Log($"[CityGen] City {CityW}×{CityH} tiles, interiors at x={InteriorX}");
+            int buildings = 0;
+            foreach (Transform t in _art) if (t.GetComponent<BuildingArt>() != null) buildings++;
+            Debug.Log($"[CityGen] City {CityW}×{CityH} tiles, {buildings} buildings, {_alleyIndex} alleys, " +
+                      $"{_decor.childCount} decorations, interiors at x={InteriorX}");
+        }
+
+        // ---------------- Sorting ----------------
+
+        /// <summary>Y-sort: lower on screen draws in front. Buildings, props and players share sorting order 0.</summary>
+        static void ConfigureYSorting()
+        {
+            var renderer = AssetDatabase.LoadAssetAtPath<Renderer2DData>(RendererPath);
+            var so = new SerializedObject(renderer);
+            var mode = so.FindProperty("m_TransparencySortMode");
+            var axis = so.FindProperty("m_TransparencySortAxis");
+            if (mode == null || axis == null)
+                throw new System.Exception("Renderer2DData transparency sort properties not found");
+            mode.intValue = (int)TransparencySortMode.CustomAxis;
+            axis.vector3Value = new Vector3(0, 1, 0);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(renderer);
+
+            var root = PrefabUtility.LoadPrefabContents(PlayerPrefabPath);
+            foreach (var sr in root.GetComponentsInChildren<SpriteRenderer>(true)) sr.sortingOrder = 0;
+            PrefabUtility.SaveAsPrefabAsset(root, PlayerPrefabPath);
+            PrefabUtility.UnloadPrefabContents(root);
         }
 
         // ---------------- Tiles ----------------
@@ -97,6 +202,8 @@ namespace Spy.EditorTools
             Directory.CreateDirectory(TileDir);
             Tile("Sidewalk", 0x9EA1A8, false);
             Tile("Road", 0x3F4249, false);
+            Tile("Alley", 0x6B6A66, false);
+            Tile("Yard", 0x7A6E62, false);
             Tile("Plaza", 0xB8AD93, false);
             Tile("Grass", 0x548C4C, false);
             Tile("Door", 0x8C5A26, false);
@@ -152,14 +259,536 @@ namespace Spy.EditorTools
             Tiles[name] = tile;
         }
 
+        // ---------------- Sprite import ----------------
+
+        enum Scale { Template, FitWidth }
+
+        /// <summary>
+        /// Imports a transparent PNG as a sprite. Buildings (<see cref="Scale.Template"/>) use the manifest's
+        /// templatePixelsPerTile with the pivot on the template's base line, centred, and a base width of exactly
+        /// widthTiles. Props fit a width, with the pivot at the bottom-centre of their opaque pixels.
+        /// </summary>
+        static ImportedSprite ImportSprite(string relativePath, Scale scale, float target = 0f, bool tiled = false)
+        {
+            var key = $"{relativePath}@{scale}:{target}";
+            if (SpriteCache.TryGetValue(key, out var cached)) return cached;
+
+            var path = ArtDir + relativePath;
+            var probe = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+            probe.LoadImage(File.ReadAllBytes(path));
+            var px = probe.GetPixels32();
+            int w = probe.width, h = probe.height;
+
+            // Generated transparent PNGs can carry faint, invisible haze far from the subject. It inflates
+            // the sprite's outline (bounds, overdraw), so clear anything under ~12% opacity.
+            int cleared = 0;
+            for (int i = 0; i < px.Length; i++)
+            {
+                if (px[i].a == 0 || px[i].a >= 32) continue;
+                px[i] = new Color32(0, 0, 0, 0);
+                cleared++;
+            }
+            if (cleared > 0)
+            {
+                probe.SetPixels32(px);
+                probe.Apply();
+                File.WriteAllBytes(path, probe.EncodeToPNG());
+                AssetDatabase.ImportAsset(path);
+                Debug.Log($"[CityGen] {relativePath}: cleared {cleared} near-transparent pixels");
+            }
+            Object.DestroyImmediate(probe);
+
+            // Opaque extent of each row (y = 0 is the bottom row).
+            var rowMin = new int[h];
+            var rowMax = new int[h];
+            int minY = -1, maxY = -1, visMinX = w, visMaxX = -1;
+            for (int y = 0; y < h; y++)
+            {
+                rowMin[y] = -1; rowMax[y] = -1;
+                for (int x = 0; x < w; x++)
+                {
+                    if (px[y * w + x].a < 128) continue;
+                    if (rowMin[y] < 0) rowMin[y] = x;
+                    rowMax[y] = x;
+                }
+                if (rowMin[y] < 0) continue;
+                if (minY < 0) minY = y;
+                maxY = y;
+                visMinX = Mathf.Min(visMinX, rowMin[y]);
+                visMaxX = Mathf.Max(visMaxX, rowMax[y]);
+            }
+            if (minY < 0) throw new System.Exception($"{path} is fully transparent");
+
+            bool template = scale == Scale.Template;
+            float measuredW = visMaxX + 1 - visMinX;
+            float ppu = template ? _manifest.templatePixelsPerTile : measuredW / target;
+            float baseWidth = template ? Entry(relativePath).widthTiles : target;
+            float pivotX = tiled || template ? w / 2f : visMinX + measuredW / 2f;
+            int pivotY = template ? TemplateMargin : minY;
+
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.spritePixelsPerUnit = ppu;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.textureCompression = TextureImporterCompression.CompressedHQ;
+            importer.wrapMode = tiled ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            var settings = new TextureImporterSettings();
+            importer.ReadTextureSettings(settings);
+            settings.spriteAlignment = (int)SpriteAlignment.Custom;
+            settings.spritePivot = tiled ? new Vector2(0.5f, 0f) : new Vector2(pivotX / w, (float)pivotY / h);
+            settings.spriteMeshType = tiled ? SpriteMeshType.FullRect : SpriteMeshType.Tight;
+            importer.SetTextureSettings(settings);
+            importer.SaveAndReimport();
+
+            var result = new ImportedSprite
+            {
+                Sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path),
+                Visible = new Rect((visMinX - pivotX) / ppu, 0f, (visMaxX - visMinX + 1) / ppu, (maxY + 1 - pivotY) / ppu),
+                BaseWidth = baseWidth,
+                Ppu = ppu,
+                BottomPadding = pivotY / ppu,
+                TextureHeight = h / ppu,
+            };
+            SpriteCache[key] = result;
+            return result;
+        }
+
+        static Rect Mirror(Rect r) => new(-r.xMax, r.y, r.width, r.height);
+
+        // ---------------- Blocks ----------------
+
+        enum LotKind { Shop, Enterable, Alley }
+
+        class Lot
+        {
+            public LotKind Kind;
+            public float Width;
+            public string Art;     // relative art path for buildings
+            public bool Flip;
+        }
+
+        class EnterableSpec
+        {
+            public string Name, Art, Floor;
+            public int AreaId, StreetDoorId, InsideDoorId, InteriorW, InteriorH;
+            public Furnish Furnish;
+        }
+
+        static float BaseWidth(string art) => ImportSprite(art, Scale.Template).BaseWidth;
+        static string ShopAt(int i) => $"Buildings/Shops/{ShopArt[(i + i / ShopArt.Length) % ShopArt.Length]}.png";
+
+        /// <summary>
+        /// Packs a block's 28-tile frontage: the enterable building (if any) and shops shoulder to shoulder, plus one or
+        /// two alleys exactly <see cref="AlleyW"/> wide. Shops are chosen so their widths fill the frontage as closely as
+        /// possible; the street front is then scaled by a few percent at most to close the last gap.
+        /// </summary>
+        static List<Lot> PlanBlock(EnterableSpec enterable, out float frontScale)
+        {
+            int alleys = enterable == null && _blockIndex % 3 == 0 ? 2 : 1;
+            float target = InnerW - alleys * AlleyW;
+
+            var buildings = new List<Lot>();
+            float used = 0;
+            if (enterable != null)
+            {
+                var art = $"Buildings/Enterable/{enterable.Art}.png";
+                buildings.Add(new Lot { Kind = LotKind.Enterable, Width = BaseWidth(art), Art = art });
+                used += buildings[0].Width;
+            }
+
+            // Shops while they fit, then whichever of "one more shop" or "swap the last shop" lands closest to the target.
+            while (used + BaseWidth(ShopAt(_shopIndex)) <= target)
+            {
+                int i = _shopIndex++;
+                var lot = new Lot { Kind = LotKind.Shop, Width = BaseWidth(ShopAt(i)), Art = ShopAt(i), Flip = i % 3 == 1 };
+                // Enterable buildings sit mid-block; shops go either side of it.
+                if (enterable != null && buildings.Count % 2 == 1) buildings.Insert(0, lot); else buildings.Add(lot);
+                used += lot.Width;
+            }
+            float bestGap = Mathf.Abs(target - used);
+            string bestArt = null;
+            bool bestIsExtra = false;
+            var lastShop = buildings.FindLast(b => b.Kind == LotKind.Shop);
+            int lastIndex = lastShop == null ? -1 : buildings.IndexOf(lastShop);
+            bool SameAs(int index, string art) => index >= 0 && index < buildings.Count && buildings[index].Art == art;
+            foreach (var name in ShopArt)
+            {
+                var art = $"Buildings/Shops/{name}.png";
+                // Never put two identical shops side by side.
+                float extra = Mathf.Abs(target - (used + BaseWidth(art)));
+                if (extra < bestGap && !SameAs(buildings.Count - 1, art)) { bestGap = extra; bestArt = art; bestIsExtra = true; }
+                if (lastShop == null) continue;
+                float swap = Mathf.Abs(target - (used - lastShop.Width + BaseWidth(art)));
+                if (swap < bestGap && !SameAs(lastIndex - 1, art) && !SameAs(lastIndex + 1, art)) { bestGap = swap; bestArt = art; bestIsExtra = false; }
+            }
+            if (bestArt != null)
+            {
+                if (bestIsExtra) buildings.Add(new Lot { Kind = LotKind.Shop, Width = BaseWidth(bestArt), Art = bestArt, Flip = _shopIndex++ % 3 == 1 });
+                else { var last = buildings.FindLast(b => b.Kind == LotKind.Shop); last.Art = bestArt; last.Width = BaseWidth(bestArt); }
+            }
+
+            used = 0;
+            foreach (var b in buildings) used += b.Width;
+            frontScale = target / used;
+            foreach (var b in buildings) b.Width *= frontScale;
+
+            var lots = new List<Lot>(buildings);
+            for (int a = 0; a < alleys; a++)
+            {
+                // Alleys go between buildings, at a position that varies from block to block.
+                int slots = lots.Count - 1;
+                int at = alleys == 1 ? 1 + (_blockIndex % Mathf.Max(1, slots)) : 1 + a * (slots / 2 + 1);
+                lots.Insert(Mathf.Clamp(at, 1, lots.Count - 1), new Lot { Kind = LotKind.Alley, Width = AlleyW });
+            }
+            return lots;
+        }
+
+        static void BuildBlock(int x0, int y0, EnterableSpec enterable, ref int interiorY)
+        {
+            var lots = PlanBlock(enterable, out float frontScale);
+            _blockIndex++;
+            float x = x0 + Pavement;
+            int baseY = y0 + Pavement, northY = baseY + InnerH;
+            float runStart = x;
+            float runShortestFront = float.MaxValue;   // the lowest street-front roofline in the current run
+
+            FillG(x0 + Pavement, baseY, InnerW, InnerH, "Yard");
+
+            void EndRun(float end)
+            {
+                SolidRun(runStart, end, baseY);
+                BackOfRun(runStart, end, baseY, runShortestFront);
+            }
+
+            foreach (var lot in lots)
+            {
+                if (lot.Kind == LotKind.Alley)
+                {
+                    EndRun(x);
+                    AlleyFloor(x, lot.Width, baseY);
+                    DressAlley(x, lot.Width, baseY, northY);
+                    x += lot.Width;
+                    runStart = x;
+                    runShortestFront = float.MaxValue;
+                    continue;
+                }
+
+                float centre = x + lot.Width / 2f;
+                var name = lot.Kind == LotKind.Enterable ? $"Enterable: {enterable.Name}" : $"Shop: {Path.GetFileNameWithoutExtension(lot.Art)} ({x:0.#},{baseY})";
+                float height = PlaceBuilding(name, lot.Art, centre, baseY, lot.Flip, frontScale);
+                runShortestFront = Mathf.Min(runShortestFront, height);
+
+                if (lot.Kind == LotKind.Enterable) BuildInterior(enterable, centre, baseY, ref interiorY);
+                x += lot.Width;
+            }
+            EndRun(x);
+
+            if (Mathf.Abs(x - (x0 + Pavement + InnerW)) > 0.01f)
+                throw new System.Exception($"Block at ({x0},{y0}) fills {x - x0 - Pavement:0.##} tiles, expected {InnerW}");
+        }
+
+        /// <summary>A run of buildings is solid for the block's full depth, so nobody can stand behind a building.</summary>
+        static void SolidRun(float fromX, float toX, int baseY)
+        {
+            var go = new GameObject($"Block collision ({fromX:0.#},{baseY})");
+            go.transform.SetParent(_art, false);
+            go.transform.position = new Vector3((fromX + toX) / 2f, baseY + InnerH / 2f, 0);
+            go.AddComponent<BoxCollider2D>().size = new Vector2(toX - fromX, InnerH);
+        }
+
+        /// <summary>Places a street-front building standing on the block's south edge. Returns its visible height.</summary>
+        static float PlaceBuilding(string name, string art, float centreX, int baseY, bool flip, float scale)
+        {
+            var imported = ImportSprite(art, Scale.Template);
+            var go = new GameObject(name);
+            go.transform.SetParent(_art, false);
+            go.transform.position = new Vector3(centreX, baseY, 0);
+            go.transform.localScale = new Vector3(scale, scale, 1f);
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = imported.Sprite;
+            sr.flipX = flip;
+            sr.sortingOrder = 0;
+            sr.spriteSortPoint = SpriteSortPoint.Pivot;
+            var v = imported.Visible;
+            var visible = new Rect(v.x * scale, 0f, v.width * scale, v.height * scale);
+            go.AddComponent<BuildingArt>().Configure(flip ? Mirror(visible) : visible);
+            return visible.height;
+        }
+
+        // ---------------- Back of the block ----------------
+
+        /// <summary>How far a back-row building's roof may overhang the road north of its block (the road is 6 wide).</summary>
+        const float MaxNorthOverhang = 5f;
+
+        /// <summary>Rows of footprints per block: street front, middle, back. Each row's footprint is a third of the depth.</summary>
+        const int Rows = 3;
+
+        static ImportedSprite RearSprite(int i) =>
+            ImportSprite($"Buildings/Rear/{RearArt[i].name}.png", Scale.Template);
+
+        /// <summary>
+        /// Everything behind a run of street-front buildings: a middle row and a back row of whole rear buildings.
+        ///
+        /// Every building has an imagined footprint a third of the block deep and its picture stands on the footprint's
+        /// front edge, so each row shows its upper storey and roof above the row in front, and the back row's roofs
+        /// overhang the road to the north (capped, and faded when a player walks under them). Each row starts no further
+        /// back than just behind the lowest roofline in front of it, so no ground ever shows between rows.
+        /// </summary>
+        static void BackOfRun(float fromX, float toX, int baseY, float shortestFront)
+        {
+            if (toX <= fromX) return;
+            RoofFill(fromX, toX, baseY);
+
+            float rowDepth = InnerH / (float)Rows;
+            float northY = baseY + InnerH;
+
+            // Middle row: any design.
+            float middleLine = baseY + Mathf.Min(rowDepth, shortestFront - 0.6f);
+            var all = new List<int>();
+            for (int i = 0; i < RearArt.Length; i++) all.Add(i);
+            float shortestMiddle = PackRow("Middle", fromX, toX, baseY, middleLine, northY, all, stride: 3);
+
+            // Back row: 3-storey designs only, so the overhang onto the north road stays even.
+            float backLine = Mathf.Min(baseY + rowDepth * 2f, middleLine + shortestMiddle - 0.6f);
+            var low = new List<int>();
+            for (int i = 0; i < RearArt.Length; i++) if (RearArt[i].storeys == 3) low.Add(i);
+            PackRow("Rear", fromX, toX, baseY, backLine, northY, low, stride: 2);
+        }
+
+        /// <summary>
+        /// Packs whole buildings edge to edge across [fromX, toX] standing on <paramref name="line"/>, the first and last
+        /// lined up exactly with the run's ends so alleys and block ends meet complete buildings. A building that would
+        /// overhang the north road too far stands further forward instead. Returns the row's lowest roof height.
+        /// </summary>
+        static float PackRow(string label, float fromX, float toX, int baseY, float line, float northY, List<int> variants, int stride)
+        {
+            float width = toX - fromX;
+            int Next() => variants[(_rearIndex++ * stride) % variants.Count];
+
+            // Add footprints until they span the run, then make the last pick whichever variant (or none) lands
+            // closest to the run's width. Buildings stand edge to edge, stretched horizontally (never vertically,
+            // so storeys stay aligned) by the few percent needed to end exactly at both run edges.
+            var picks = new List<int>();
+            float Span(List<int> p) { float s = 0; foreach (var i in p) s += RearSprite(i).BaseWidth; return s; }
+            while (picks.Count == 0 || Span(picks) < width) picks.Add(Next());
+            if (picks.Count > 1)
+            {
+                int best = picks[^1];
+                float bestGap = float.MaxValue;
+                foreach (var v in variants)
+                {
+                    picks[^1] = v;
+                    float gap = Mathf.Abs(Span(picks) - width);
+                    if (gap < bestGap) { bestGap = gap; best = v; }
+                }
+                picks[^1] = best;
+                picks.RemoveAt(picks.Count - 1);
+                if (Mathf.Abs(Span(picks) - width) > bestGap) picks.Add(best);
+            }
+
+            float stretch = width / Span(picks);
+            float cursor = fromX, shortest = float.MaxValue;
+
+            for (int n = 0; n < picks.Count; n++)
+            {
+                var r = RearSprite(picks[n]);
+                float w = r.BaseWidth * stretch, h = r.Visible.height;
+                float standY = Mathf.Min(line, northY + MaxNorthOverhang - h);
+                bool flip = (_rearIndex + n) % 2 == 1;
+
+                var go = new GameObject($"{label}: {RearArt[picks[n]].name} ({cursor:0.#},{baseY})");
+                go.transform.SetParent(_art, false);
+                go.transform.position = new Vector3(cursor + w / 2f, standY, 0);
+                go.transform.localScale = new Vector3(stretch, 1f, 1f);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = r.Sprite;
+                sr.flipX = flip;
+                sr.sortingOrder = 0;                    // Y-sorted: rows further back draw behind rows in front
+                sr.spriteSortPoint = SpriteSortPoint.Pivot;
+                // Fades if a player ends up under it (the back row's overhang on the north road).
+                var visible = new Rect(r.Visible.x * stretch, 0f, r.Visible.width * stretch, h);
+                go.AddComponent<BuildingArt>().Configure(flip ? Mirror(visible) : visible);
+
+                shortest = Mathf.Min(shortest, standY + h - line);
+                cursor += w;
+            }
+            return shortest;
+        }
+
+        // ---------------- Block trims (procedural, seamless) ----------------
+        //
+        // Drawn in code rather than generated: they must tile seamlessly and line up exactly with lot edges.
+
+        const string TrimDir = "Assets/_Project/Art/Greybox/Trims/";
+        const int TrimPx = 128;                      // texture pixels per tile
+        static readonly Color32 RoofBase = new(62, 61, 70, 255);
+        static readonly Color32 RoofSeam = new(52, 51, 59, 255);
+
+        delegate Color32 PixelFn(int x, int y, int w, int h);
+
+        /// <summary>Writes a procedural texture and imports it as a repeating, bottom-centre-pivoted tiled sprite.</summary>
+        static Sprite TrimSprite(string name, int w, int h, PixelFn pixel)
+        {
+            Directory.CreateDirectory(TrimDir);
+            var path = TrimDir + name + ".png";
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            var px = new Color32[w * h];
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                px[y * w + x] = pixel(x, y, w, h);
+            tex.SetPixels32(px);
+            tex.Apply();
+            File.WriteAllBytes(path, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+
+            AssetDatabase.ImportAsset(path);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.spritePixelsPerUnit = TrimPx;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.wrapMode = TextureWrapMode.Repeat;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            var settings = new TextureImporterSettings();
+            importer.ReadTextureSettings(settings);
+            settings.spriteAlignment = (int)SpriteAlignment.Custom;
+            settings.spritePivot = new Vector2(0.5f, 0f);
+            settings.spriteMeshType = SpriteMeshType.FullRect;
+            importer.SetTextureSettings(settings);
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+        static Sprite _roof, _wallShadow, _alleyFloor;
+
+        static void CreateTrims()
+        {
+            // Low flat roofs, only glimpsed between rear buildings: dark so gaps read as shadowed roofs.
+            _roof = TrimSprite("roof", TrimPx * 2, TrimPx * 2, (x, y, w, h) =>
+            {
+                int row = y / (TrimPx / 2);
+                bool seam = y % (TrimPx / 2) < 3;
+                bool joint = (x + (row % 2) * TrimPx / 2) % TrimPx < 3;
+                return seam || joint ? RoofSeam : RoofBase;
+            });
+
+            // Contact shadow on the alley floor at the foot of a wall: dark to clear across 0.6 tiles.
+            int shadowW = TrimPx * 6 / 10;
+            // Alley paving: worn slabs, half a tile each, rows staggered.
+            var paving = new Color32(107, 106, 102, 255);
+            var pavingJoint = new Color32(88, 87, 84, 255);
+            _alleyFloor = TrimSprite("alley-floor", TrimPx, TrimPx, (x, y, w, h) =>
+            {
+                int half = TrimPx / 2;
+                bool rowJoint = y % half < 3;
+                bool colJoint = (x + (y / half % 2) * half / 2) % half < 3;
+                return rowJoint || colJoint ? pavingJoint : paving;
+            });
+
+            _wallShadow = TrimSprite("wall-shadow", shadowW, 8, (x, y, w, h) =>
+            {
+                float t = 1f - (float)x / (w - 1);
+                return new Color32(10, 10, 14, (byte)(150 * t * t));
+            });
+        }
+
+        static void TiledTrim(string name, Sprite sprite, Vector2 position, Vector2 size, int order, bool flipX = false)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(_art, false);
+            go.transform.position = position;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = sprite;
+            sr.drawMode = SpriteDrawMode.Tiled;
+            sr.tileMode = SpriteTileMode.Continuous;
+            sr.size = size;
+            sr.flipX = flipX;
+            sr.sortingOrder = order;
+            sr.spriteSortPoint = SpriteSortPoint.Pivot;
+        }
+
+        /// <summary>Low roofs under a run of lots, glimpsed only between and above rear buildings.</summary>
+        static void RoofFill(float fromX, float toX, int baseY)
+        {
+            // Below everything Y-sorted, above the ground.
+            TiledTrim($"Roof ({fromX:0.#},{baseY})", _roof, new Vector2((fromX + toX) / 2f, baseY), new Vector2(toX - fromX, InnerH), order: -9);
+        }
+
+        /// <summary>
+        /// An alley's paving (a sprite, since alleys aren't whole tiles wide) plus soft contact shadows at the foot of
+        /// each wall. The paving runs past the block's north edge under the back row's overhang.
+        /// </summary>
+        static void AlleyFloor(float x, float width, int baseY)
+        {
+            TiledTrim($"AlleyFloor ({x:0.#},{baseY})", _alleyFloor, new Vector2(x + width / 2f, baseY), new Vector2(width, InnerH), order: -9);
+            float shadowW = 0.5f;
+            TiledTrim($"AlleyShadow L ({x:0.#},{baseY})", _wallShadow, new Vector2(x + shadowW / 2f, baseY), new Vector2(shadowW, InnerH), order: -8);
+            TiledTrim($"AlleyShadow R ({x:0.#},{baseY})", _wallShadow, new Vector2(x + width - shadowW / 2f, baseY), new Vector2(shadowW, InnerH), order: -8, flipX: true);
+        }
+
+        // ---------------- Decorations ----------------
+
+        /// <summary>A prop standing on the ground (Y-sorted), optionally solid at its foot.</summary>
+        static void PlaceProp(string art, Vector2 basePosition, float widthTiles, bool solid, bool flip = false, int order = 0)
+        {
+            var imported = ImportSprite($"Props/{art}.png", Scale.FitWidth, widthTiles);
+            var go = new GameObject($"{art} ({basePosition.x:0.#},{basePosition.y:0.#})");
+            go.transform.SetParent(_decor, false);
+            go.transform.position = basePosition;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = imported.Sprite;
+            sr.flipX = flip;
+            sr.sortingOrder = order;
+            sr.spriteSortPoint = SpriteSortPoint.Pivot;
+
+            if (solid)
+            {
+                // Block only the prop's footprint (its lower part), so players can stand just behind its top.
+                var box = go.AddComponent<BoxCollider2D>();
+                float depth = Mathf.Min(imported.Visible.height * 0.5f, 1.2f);
+                box.size = new Vector2(imported.Visible.width * 0.9f, depth);
+                box.offset = new Vector2(0, depth / 2f);
+            }
+        }
+
+        /// <summary>
+        /// Dresses an alley: dumpster and rubbish against alternate walls, washing lines overhead. Alleys are only
+        /// three players wide, so props are narrow and leave a lane a little wider than a player.
+        /// </summary>
+        static void DressAlley(float x, float width, int baseY, int northY)
+        {
+            int k = _alleyIndex++;
+            bool dumpsterLeft = k % 2 == 0;
+            // Centre of a prop of the given width hugging the left or right wall.
+            float Left(float w) => x + 0.05f + w / 2f;
+            float Right(float w) => x + width - 0.05f - w / 2f;
+
+            const float dumpsterW = 1.3f, trashW = 1.2f, boxesW = 1.0f, catW = 0.6f;
+            PlaceProp("dumpster", new Vector2(dumpsterLeft ? Left(dumpsterW) : Right(dumpsterW), baseY + 3.5f), dumpsterW, solid: true, flip: !dumpsterLeft);
+            PlaceProp("trash", new Vector2(dumpsterLeft ? Right(trashW) : Left(trashW), baseY + 8.5f), trashW, solid: true, flip: dumpsterLeft);
+            if (k % 3 != 2) PlaceProp("boxes", new Vector2(dumpsterLeft ? Left(boxesW) : Right(boxesW), baseY + 12.5f), boxesW, solid: true);
+            if (k % 2 == 1) PlaceProp("cat", new Vector2(dumpsterLeft ? Right(catW) : Left(catW), baseY + 5.2f), catW, solid: false, flip: k % 4 == 1);
+
+            // Washing lines span wall to wall, drawn above everything at street level.
+            foreach (float y in k % 2 == 0 ? new[] { baseY + 6f } : new[] { baseY + 4.5f, baseY + 10.5f })
+                PlaceProp("washing-line", new Vector2(x + width / 2f, y), width + 1f, solid: false, order: OverheadOrder);
+        }
+
         // ---------------- Painting ----------------
 
-        static Tilemap CreateTilemap(Grid grid, string name, int order, bool collide)
+        static Tilemap CreateTilemap(Grid grid, string name, int order, bool collide, bool visible)
         {
             var go = new GameObject(name);
             go.transform.SetParent(grid.transform, false);
             var map = go.AddComponent<Tilemap>();
-            go.AddComponent<TilemapRenderer>().sortingOrder = order;
+            var tr = go.AddComponent<TilemapRenderer>();
+            tr.sortingOrder = order;
+            tr.enabled = visible;
             // Plain per-tile colliders: merging into a CompositeCollider2D produced no geometry in Unity 6.6.
             if (collide) go.AddComponent<TilemapCollider2D>();
             return map;
@@ -194,37 +823,32 @@ namespace Spy.EditorTools
                 if (i == 0 || j == 0 || i == CityW - 1 || j == CityH - 1) W(i + OX, j + OY, "Fence");
             }
 
+            var cafe = new EnterableSpec { Name = "Café", Art = "cafe", AreaId = 1, StreetDoorId = 10, InsideDoorId = 11, InteriorW = 16, InteriorH = 11, Floor = "FloorWood", Furnish = CafeFurniture };
+            var office = new EnterableSpec { Name = "Office", Art = "office", AreaId = 2, StreetDoorId = 20, InsideDoorId = 21, InteriorW = 24, InteriorH = 14, Floor = "FloorCarpet", Furnish = OfficeFurniture };
+            var museum = new EnterableSpec { Name = "Museum", Art = "museum", AreaId = 3, StreetDoorId = 30, InsideDoorId = 31, InteriorW = 28, InteriorH = 18, Floor = "FloorTile", Furnish = MuseumFurniture };
+
             int interiorY = OY + 6;
+            for (int by = BlocksY - 1; by >= 0; by--)
             for (int bx = 0; bx < BlocksX; bx++)
-            for (int by = 0; by < BlocksY; by++)
             {
                 int x0 = bx * pitchX + Road + OX, y0 = by * pitchY + Road + OY;
                 switch ((bx, by))
                 {
                     case (1, 1): Plaza(x0, y0); break;
                     case (2, 1): Park(x0, y0); break;
-                    case (0, 1): Enterable(x0, y0, "Café", 1, 10, 11, 16, 11, "FloorWood", CafeFurniture, ref interiorY); break;
-                    case (3, 1): Enterable(x0, y0, "Office", 2, 20, 21, 24, 14, "FloorCarpet", OfficeFurniture, ref interiorY); break;
-                    case (1, 2): Enterable(x0, y0, "Museum", 3, 30, 31, 28, 18, "FloorTile", MuseumFurniture, ref interiorY); break;
-                    default: SmallBuildings(x0, y0); break;
+                    case (0, 1): BuildBlock(x0, y0, cafe, ref interiorY); break;
+                    case (3, 1): BuildBlock(x0, y0, office, ref interiorY); break;
+                    case (1, 2): BuildBlock(x0, y0, museum, ref interiorY); break;
+                    default: BuildBlock(x0, y0, null, ref interiorY); break;
                 }
             }
 
             AddArea(Area.City, "City", new Rect(OX, OY, CityW, CityH));
         }
 
-        static int BuildingY(int y0) => y0 + Pavement + FrontMargin;
-
-        static void SmallBuildings(int x0, int y0)
-        {
-            int left = x0 + (BlockW - (SmallW * 2 + SmallGap)) / 2;
-            FillW(left, BuildingY(y0), SmallW, BuildingH, "Building");
-            FillW(left + SmallW + SmallGap, BuildingY(y0), SmallW, BuildingH, "Building");
-        }
-
         static void Plaza(int x0, int y0)
         {
-            FillG(x0 + Pavement, y0 + Pavement, BlockW - Pavement * 2, BlockH - Pavement * 2, "Plaza");
+            FillG(x0 + Pavement, y0 + Pavement, InnerW, InnerH, "Plaza");
             int cx = x0 + BlockW / 2, cy = y0 + BlockH / 2;
             FillW(cx - 1, cy - 1, 2, 2, "Fountain");
 
@@ -240,42 +864,34 @@ namespace Spy.EditorTools
 
         static void Park(int x0, int y0)
         {
-            FillG(x0 + Pavement, y0 + Pavement, BlockW - Pavement * 2, BlockH - Pavement * 2, "Grass");
-            // Sparse trees: final tree art will be big, so keep at least 5 tiles between them.
-            foreach (var (tx, ty) in new[] { (5, 5), (12, 9), (18, 5), (6, 14), (18, 14) })
+            FillG(x0 + Pavement, y0 + Pavement, InnerW, InnerH, "Grass");
+            // Sparse trees: final tree art will be big, so keep plenty of space between them.
+            foreach (var (tx, ty) in new[] { (6, 5), (15, 11), (24, 5), (9, 15), (27, 14) })
                 W(x0 + tx, y0 + ty, "Tree");
         }
 
         delegate void Furnish(int x, int y, int w, int h);
 
-        static void Enterable(int x0, int y0, string name, int areaId, int streetDoorId, int insideDoorId,
-            int iw, int ih, string floor, Furnish furnish, ref int interiorY)
+        static void BuildInterior(EnterableSpec spec, float streetDoorX, int baseY, ref int interiorY)
         {
-            // Exterior: one building centred in the block, door in the middle of its front (south) wall.
-            int bx = x0 + (BlockW - EnterableW) / 2, by = BuildingY(y0);
-            FillW(bx, by, EnterableW, BuildingH, "BuildingEnterable");
-            int doorX = bx + EnterableW / 2;
-            ClearW(doorX, by);
-            G(doorX, by, "Door");
-
-            // Interior, stacked north of the previous one east of the city.
-            int ix = InteriorX, iy = interiorY;
+            int ix = InteriorX, iy = interiorY, iw = spec.InteriorW, ih = spec.InteriorH;
             interiorY += ih + 8;
 
-            FillG(ix, iy, iw, ih, floor);
+            FillG(ix, iy, iw, ih, spec.Floor);
             for (int x = ix; x < ix + iw; x++) { W(x, iy, "WallInterior"); W(x, iy + ih - 1, "WallInterior"); }
             for (int y = iy; y < iy + ih; y++) { W(ix, y, "WallInterior"); W(ix + iw - 1, y, "WallInterior"); }
             int innerDoorX = ix + iw / 2;
             ClearW(innerDoorX, iy);
             G(innerDoorX, iy, "Door");
-            furnish(ix, iy, iw, ih);
+            spec.Furnish(ix, iy, iw, ih);
 
-            AddArea(areaId, name, new Rect(ix - 1, iy - 1, iw + 2, ih + 2));
+            AddArea(spec.AreaId, spec.Name, new Rect(ix - 1, iy - 1, iw + 2, ih + 2));
 
-            var street = AddDoor($"{name} (street)", doorX, by);
-            var inside = AddDoor($"{name} (inside)", innerDoorX, iy);
-            street.Configure(streetDoorId, Area.City, inside, new Vector2(0, -1.5f));
-            inside.Configure(insideDoorId, areaId, street, new Vector2(0, 1.5f));
+            // The street door sits just inside the building's front edge, under its centred door art.
+            var street = AddDoor($"{spec.Name} (street)", new Vector2(streetDoorX, baseY + 0.5f));
+            var inside = AddDoor($"{spec.Name} (inside)", new Vector2(innerDoorX + 0.5f, iy + 0.5f));
+            street.Configure(spec.StreetDoorId, Area.City, inside, new Vector2(0, -1.5f));
+            inside.Configure(spec.InsideDoorId, spec.AreaId, street, new Vector2(0, 1.5f));
         }
 
         // Furniture keeps the entrance column (x + w/2) and the row in front of the door clear.
@@ -312,24 +928,30 @@ namespace Spy.EditorTools
             go.AddComponent<Area>().Configure(id, name, bounds);
         }
 
-        static Door AddDoor(string name, int cellX, int cellY)
+        static Door AddDoor(string name, Vector2 position)
         {
             var go = new GameObject($"Door: {name}");
             go.transform.SetParent(_doors, false);
-            go.transform.position = new Vector3(cellX + 0.5f, cellY + 0.5f, 0);
+            go.transform.position = position;
             return go.AddComponent<Door>();
         }
 
-        // ---------------- Snapshot ----------------
+        // ---------------- Snapshots ----------------
 
         [MenuItem("Spy/Greybox/Save Map Snapshot")]
         public static void SaveSnapshot()
         {
             EditorSceneManager.OpenScene(ScenePath);
-            var rect = new Rect(OX - 2, OY - 2, InteriorX + 32 - (OX - 2), CityH + 4);
-            const int ppu = 8;
-            int w = (int)(rect.width * ppu), h = (int)(rect.height * ppu);
+            Render(new Rect(OX - 2, OY - 2, InteriorX + 32 - (OX - 2), CityH + 4), 10, "docs/m2-city-map.png");
+            // Close-ups of the Café block and the Office block, at roughly in-game zoom.
+            int midY = OY + Road + BlockH + Road;
+            Render(new Rect(OX + Road - 2, midY - 4, BlockW + 4, BlockH + 8), 32, "docs/m2-block-closeup.png");
+            Render(new Rect(OX + 3 * (BlockW + Road) + Road - 2, midY - 4, BlockW + 4, BlockH + 8), 32, "docs/m2-block-closeup-2.png");
+        }
 
+        static void Render(Rect rect, int ppu, string file)
+        {
+            int w = (int)(rect.width * ppu), h = (int)(rect.height * ppu);
             var go = new GameObject("SnapshotCam");
             var cam = go.AddComponent<Camera>();
             cam.orthographic = true;
@@ -349,11 +971,11 @@ namespace Spy.EditorTools
             RenderTexture.active = null;
             cam.targetTexture = null;
 
-            Directory.CreateDirectory("docs");
-            File.WriteAllBytes("docs/m2-city-map.png", tex.EncodeToPNG());
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            File.WriteAllBytes(file, tex.EncodeToPNG());
             Object.DestroyImmediate(go);
             Object.DestroyImmediate(rt);
-            Debug.Log($"[CityGen] Snapshot saved to docs/m2-city-map.png ({w}×{h})");
+            Debug.Log($"[CityGen] Snapshot saved to {file} ({w}×{h})");
         }
     }
 }

@@ -54,3 +54,7 @@ Thumbs.db
 
 # Leftovers from interrupted Test Runner sessions
 /[Aa]ssets/InitTestScene*.unity*
+
+# Building art working files (re-downloadable from Scenario by asset ID, see Art/Buildings/SOURCES.md)
+tools/templates/results/
+tools/legacy-art/

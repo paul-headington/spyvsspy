@@ -73,6 +73,10 @@ Lobby ─► Briefing ─► Hunt ───────────────�
   seconds.
 - NPCs never trigger traps (so a trap can't be revealed by watching a pedestrian).
 - Limits on trap density near drop points and safehouses prevent griefing.
+- **Alleys are trap territory by design.** They're deliberately tight (2.4 tiles, three player widths, with props
+  narrowing the lane further), so a trap in an alley is hard to dodge. That makes alleys risky shortcuts between
+  streets. Counterplay to decide in M4: every block can be walked around by road, plus perhaps a gadget or tell
+  (a glint, a disturbed prop) that hints at a trap ahead.
 
 ### Blending in
 - Players and NPCs share one **appearance pool** (body + outfit + hat + colour). Each spy gets a random townsperson look.
@@ -83,9 +87,17 @@ Lobby ─► Briefing ─► Hunt ───────────────�
 
 ### The city
 - One handcrafted city map: streets, plazas, a park, docks. Roughly 4–6× the area of the M1 greybox, or more.
-- **Open spacing:** building art will be taller than its footprint, so buildings sit in generous yards (≥8 clear tiles
-  behind, ≥6 between neighbours, 6-tile roads). In the art pass, add Y-sorting plus a roof fade or player silhouette
-  when a player walks behind a tall object, so players are never hidden.
+- **One world scale, one projection:** all building art is painted over block-out templates in a parallel top-down
+  projection, at 96 px per tile, so walls are square to the grid and storeys line up (shop ground floor 3.6 tiles,
+  upper storeys 3 tiles, roofs 2.5). Buildings stand on imagined footprints: each block has three rows (street front, middle,
+  back) of whole buildings; the back row's roofs overhang the road to the north (faded when a player is beneath),
+  so blocks are completely built up, buildings read as narrow terraces, and alleys always meet complete buildings.
+- **Packed city blocks:** each block is a terrace of buildings facing the street with one or two alleys through it.
+  Every lot is solid for the block's full depth (building plus back yard), so nobody can hide behind scenery; alleys
+  are the cut-throughs and are dressed with dumpsters, rubbish, boxes, cats and overhead washing lines. Y-sorting and
+  a see-through fade are in place (M2). Apply the fade to trees and other tall props as their art arrives.
+- **Building art** (M2, Scenario): flat-roof cartoon style, 3 enterable buildings with centred lit doors and 6 shop
+  designs with off-centre closed doors, so enterable buildings read at a glance.
 - **8–12 enterable buildings** (shops, offices, a lab, a museum…), each with 1–4 interior rooms.
 - **Safehouses:** each spy's respawn point and trap-kit refill.
 - **Drop points:** fixed landmark locations, assigned to missions per match.
