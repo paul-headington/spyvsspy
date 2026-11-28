@@ -5,12 +5,11 @@ using Spy.UI;
 using Unity.Netcode;
 using Unity.Netcode.Components;
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 namespace Spy.Player
 {
     /// <summary>
-    /// Using doors between areas. The owner presses Use [E] near a door, the screen fades out,
+    /// Using doors between areas. The owner presses Use [E] near a door (via PlayerInteract), the screen fades out,
     /// the host validates and moves the player to the linked door, and the camera switches area.
     /// </summary>
     public class PlayerTravel : NetworkBehaviour
@@ -25,7 +24,6 @@ namespace Spy.Player
         AreaMember _area;
         Rigidbody2D _rb;
         NetworkTransform _netTransform;
-        InputAction _use;
         float _nextUseTime;
         bool _waitingForHost;
         float _waitTimeout;
@@ -42,21 +40,13 @@ namespace Spy.Player
         {
             if (!IsOwner) return;
             Local = this;
-
-            _use = new InputAction("Use", InputActionType.Button);
-            _use.AddBinding("<Keyboard>/e");
-            _use.AddBinding("<Gamepad>/buttonSouth");
-            _use.performed += _ => TryUseDoor();
-            _use.Enable();
-
+            // The Use key lives in PlayerInteract, which calls TryUseDoor when a door is the nearest target.
             UpdateCameraBounds(snap: true);
         }
 
         public override void OnNetworkDespawn()
         {
             if (Local == this) Local = null;
-            _use?.Disable();
-            _use?.Dispose();
         }
 
         void Update()
@@ -128,6 +118,7 @@ namespace Spy.Player
 
             if (door == null || door.Target == null) { error = "No such door."; return false; }
             if (door.AreaId != _area.CurrentArea) { error = "That door isn't here."; return false; }
+            if (door.IsLockedOnServer) { error = "Locked."; return false; }
             if (Vector2.Distance(transform.position, door.Position) > Door.UseRange + 0.5f) { error = "Too far from the door."; return false; }
             if (now < _serverNextUse) { error = "Too soon."; return false; }
 

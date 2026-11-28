@@ -71,12 +71,21 @@ namespace Spy.Player
             if (body != null) body.color = Color;
         }
 
+        /// <summary>During a blackout you only make out people within your own pool of light.</summary>
+        public static bool InTheDark(Vector3 position)
+        {
+            if (!WorldState.HasLocal(WorldFlags.Blackout)) return false;
+            var local = PlayerTravel.Local;
+            return local == null || Vector2.Distance(local.transform.position, position) > 3.5f;
+        }
+
         // Prototype name label; replaced by world-space UI in the art pass.
         void OnGUI()
         {
             var cam = Camera.main;
             if (!IsSpawned || cam == null) return;
             if (TryGetComponent(out Spy.Networking.AreaMember area) && !area.IsVisibleLocally) return;
+            if (!IsOwner && InTheDark(transform.position)) return;
 
             var screen = cam.WorldToScreenPoint(transform.position + Vector3.up * 0.75f);
             if (screen.z < 0) return;

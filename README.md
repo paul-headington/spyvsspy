@@ -14,7 +14,7 @@ mission while booby-trapping rivals. See [docs/PLAN.md](docs/PLAN.md) for the fu
 2. Open the folder in Unity Hub → *Add project from disk*.
 3. Open `Assets/_Project/Scenes/Bootstrap.unity`.
 
-## Playing the prototype (M2: city & buildings)
+## Playing the prototype (M3: missions & items)
 
 Pressing Play always starts from the Bootstrap scene (toggle: **Spy → Play From Bootstrap**).
 Bootstrap signs in to Unity services, then shows the main menu.
@@ -25,9 +25,20 @@ Bootstrap signs in to Unity services, then shows the main menu.
 2. Press Play. In the main editor click **Host game**, then note the room code (top-left).
 3. In each virtual player window enter the code and click **Join**.
 4. Move with WASD / arrows / gamepad stick. Walk up to a brown building's door and press **E** (or click the prompt) to enter.
+5. The host clicks **Start match** (top-left). Everyone gets a secret mission (top-right): four items to find, with a
+   hint for each ("inside the Café", "an alley (north, far west)"), and the steps that use them.
+6. After the briefing the hunt starts. Stand by a dumpster, bin, counter, desk or display case and press **E** to
+   search it (2 seconds; everyone nearby sees *searching…* over your head, and walking off cancels it).
+7. Once you carry what a step needs, go to its place (a red marker with the step's name appears over it) and press
+   **E**. Steps take a few seconds and others see you *up to something…*. Some can be done anywhere (assembling the
+   rifle, wiring the bomb). Every mission ends with a getaway, usually at your drop point.
+8. First spy to complete their mission wins; when the 12-minute timer runs out, whoever is furthest through their
+   mission wins. Results show for 15 seconds, then it's back to the lobby.
 
 Players start in the central plaza. The **Café**, **Office** and **Museum** (the brown buildings) can be entered.
 Players inside a building only see others in the same building, and vice versa.
+Drop points are the coloured discs: by the plaza fountain, on the park lawn and at the two southern crossroads.
+The fourth enterable building, the **Townhouse** (north row, east), is locked until a Safe Cracker picks it.
 
 ![Greybox city and interiors](docs/m2-city-map.png)
 
@@ -111,6 +122,47 @@ Scenario prompts). The generator places them automatically:
   appear. Keep arrival points on walkable floor (a test checks this).
 - **Spawn points** (`SpawnPoints/…`): where players appear when joining.
 
+### Missions, items and hiding spots
+
+Each mission has **exactly four items** and a few **steps** that use them, done in order:
+
+| Mission | Items | Steps |
+|---|---|---|
+| The Long Shot | Rifle stock, Rifle barrel, Scope, Office uniform | Assemble the rifle (anywhere) → take the shot from the Office top-floor window, only while the VIP is in the plaza → get away |
+| Big Bang | Dynamite, Detonator, Timer, Wire cutters | Wire up the bomb (anywhere) → plant it at the Museum vault (it blows 5 s later, announced to everyone) → get away |
+| Safe Cracker | Lockpick, Stethoscope, Drill, Crowbar | Pick the Townhouse lock (it stays open for everyone) → crack the safe → get away with the ledger |
+| Cat Burglar | Grappling hook, Glass cutter, Gloves, Crowbar | Lift the diamond in the Museum → get away with it |
+| The Switch | Blank paper, Ink, Lockpick, Office uniform | Forge the file at the Office copier → swap it at the Office files → get away with the real one |
+| Wiretap | Bugs, Toolkit, Radio, Wire cutters | Bug the Café, the Office and the Museum → splice in and transmit at the park's radio mast → get away |
+| Blackout | Wire cutters, Gloves, Fuse, Torch | Cut the power at the substation (60 s of darkness for everyone) → get away while the lights are out |
+| Getaway | Car keys, Fuel can, Fake plates, Toolkit | Get the car ready at the garage → drive out through the city gate |
+
+Shared items (Office uniform, Lockpick, Crowbar, Gloves, Wire cutters, Toolkit) link all eight missions in a chain,
+so the dealer (`MissionGenerator`) can always give every spy at least one rival.
+
+**World events are public:** the VIP's visits to the plaza (first at 1:30 into the hunt, then every 3 minutes for a
+minute; the HUD shows when), the vault blowing, the Townhouse lock, and the blackout (the screen goes dark except a
+small pool of light around you, and you can't make out other players' names beyond it).
+
+Items and missions are ScriptableObjects in `ScriptableObjects/Items` and `ScriptableObjects/Missions`, listed in
+`ScriptableObjects/MissionCatalog.asset`. Step fields: kind (Prepare / Job / Extract), verb, site (a `MissionSite` key;
+empty = anywhere, or your drop point for a getaway), items used (and whether they're used up), something an earlier step
+made, something it makes, seconds, a world condition it needs and a world event it causes. To add content, create
+assets (*Create → Spy → Item / Mission*) in those folders and run **Spy → Content → Rebuild Mission Catalog** (the city
+rebuild does this too). Mission sites are placed by the city generator (`AddSite` / `InteriorSite`).
+`MissionContentTests` checks every mission has four distinct items, that its steps use exactly those, and that nothing
+is needed before it's made.
+
+- **Copies:** an item only one spy needs gets one copy; a contested item gets one fewer copy than the spies needing it.
+  When a contested copy is used up and a rival still needs it, a fresh copy is hidden 20 seconds later.
+- **Hiding spots** (`HidingSpots/…`) are generated: the dumpster and bin in every alley, and counters, desks and
+  display cases inside the Café, Office and Museum. Copies go to random empty spots, spread across areas.
+- **Secrets:** spot contents, missions, drop points and inventories live only on the host (`MatchManager`). Each spy
+  hears about their own share through owner-only RPCs on their own player (`PlayerMission`), so a modified client
+  learns nothing about rivals or unsearched spots. Hints name the building or alley, never the exact spot.
+- **Tuning** (on the `Match` object): briefing 8 s, hunt 12 min, search 2 s, results 15 s, respawn delay 20 s, VIP
+  timetable, blackout length, bomb fuse. Step durations are on each mission's steps.
+
 ### How it fits together
 
 | Piece | Where |
@@ -124,6 +176,13 @@ Scenario prompts). The generator places them automatically:
 | Using doors (host-validated, fade transition) | `Scripts/Player/PlayerTravel.cs`, `Scripts/UI/ScreenFader.cs` |
 | Area-based network visibility (interest management) | `Scripts/Networking/AreaMember.cs`, `AreaVisibility.cs` |
 | Camera follow, clamped to the current area | `Scripts/Core/CameraFollow.cs` |
+| Match referee: dealing, hiding, searching, mission steps, world events, win (host only) | `Scripts/Missions/MatchManager.cs` (Game scene `Match`) |
+| Mission data: items, missions, steps | `Scripts/Missions/ItemDefinition.cs`, `MissionDefinition.cs`, `MissionCatalog.cs` |
+| Mission sites, public world state, locked doors | `Scripts/Missions/MissionSite.cs`, `Scripts/Core/WorldState.cs`, `Scripts/Map/Door.cs` |
+| Mission dealing and copy counts (pure, unit tested) | `Scripts/Missions/MissionGenerator.cs` |
+| Per-player private channel + "searching / up to something" tell | `Scripts/Missions/PlayerMission.cs` |
+| Use key: your next step, nearest hiding spot or door | `Scripts/Player/PlayerInteract.cs` |
+| Hiding spots, drop points | `Scripts/Items/HidingSpot.cs`, `Scripts/Missions/DropPoint.cs` |
 | Prototype menus / HUD (IMGUI, replaced in the art pass) | `Scripts/UI/` |
 
 ## Stack

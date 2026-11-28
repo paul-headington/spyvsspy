@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf7e1ba4334593145843bee829cd0a5d, type: 3}
+  m_Name: Getaway
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.MissionDefinition
+  title: Getaway
+  briefing: Someone important needs to leave town tonight. Get a car ready at the garage, with fuel and new plates, and drive it out through the city gate.
+  items:
+  - {fileID: 11400000, guid: 41b633cb20dfe084bb81756976e84ad1, type: 2}
+  - {fileID: 11400000, guid: 264b6b9fc280ccd458441236d620115b, type: 2}
+  - {fileID: 11400000, guid: 62ec82e09b68d3044a89edc919daf162, type: 2}
+  - {fileID: 11400000, guid: d5cf46bd5cdc6fd4a8da1173f8c495f0, type: 2}
+  steps:
+  - kind: 0
+    verb: Get the car ready
+    site: garage
+    uses:
+    - {fileID: 11400000, guid: 41b633cb20dfe084bb81756976e84ad1, type: 2}
+    - {fileID: 11400000, guid: 264b6b9fc280ccd458441236d620115b, type: 2}
+    - {fileID: 11400000, guid: 62ec82e09b68d3044a89edc919daf162, type: 2}
+    - {fileID: 11400000, guid: d5cf46bd5cdc6fd4a8da1173f8c495f0, type: 2}
+    consumes: 1
+    needs: 
+    produces: Getaway car
+    seconds: 8
+    requires: 0
+    triggers: 0
+  - kind: 2
+    verb: Drive out through the gate
+    site: city-gate
+    uses: []
+    consumes: 1
+    needs: Getaway car
+    produces: 
+    seconds: 2
+    requires: 0
+    triggers: 0

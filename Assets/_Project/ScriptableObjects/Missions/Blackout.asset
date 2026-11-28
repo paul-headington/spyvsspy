@@ -1,0 +1,46 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf7e1ba4334593145843bee829cd0a5d, type: 3}
+  m_Name: Blackout
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.MissionDefinition
+  title: Blackout
+  briefing: Cut the city's power at the substation, then slip away while the lights are out. Everyone will notice. Nobody will see you go.
+  items:
+  - {fileID: 11400000, guid: 4113648ffa4435e43aa1ff88da05ea56, type: 2}
+  - {fileID: 11400000, guid: 7a1dbc19634cf2a4c974bb7ec2ba76c7, type: 2}
+  - {fileID: 11400000, guid: 432bdd65a77f26c46b29b24322eaa822, type: 2}
+  - {fileID: 11400000, guid: 3105b33237727154fb937662acf55bdf, type: 2}
+  steps:
+  - kind: 1
+    verb: Cut the power
+    site: substation
+    uses:
+    - {fileID: 11400000, guid: 4113648ffa4435e43aa1ff88da05ea56, type: 2}
+    - {fileID: 11400000, guid: 7a1dbc19634cf2a4c974bb7ec2ba76c7, type: 2}
+    - {fileID: 11400000, guid: 432bdd65a77f26c46b29b24322eaa822, type: 2}
+    - {fileID: 11400000, guid: 3105b33237727154fb937662acf55bdf, type: 2}
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 6
+    requires: 0
+    triggers: 8
+  - kind: 2
+    verb: Get away in the dark
+    site: 
+    uses: []
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 2
+    requires: 8
+    triggers: 0

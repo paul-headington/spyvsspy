@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using System.IO;
+using Spy.Core;
+using Spy.Items;
 using Spy.Map;
+using Spy.Missions;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -11,12 +14,12 @@ namespace Spy.EditorTools
 {
     /// <summary>
     /// Generates the city, building interiors, building art, block backdrops, alley decorations, areas, doors and
-    /// spawn points in the Game scene. Menu: Spy → Greybox → Rebuild City. Re-running replaces
-    /// World/BuildingArt/Decorations/Areas/Doors/SpawnPoints.
+    /// spawn points, hiding spots, drop points and the match referee in the Game scene. Menu: Spy → Greybox → Rebuild
+    /// City. Re-running replaces World/BuildingArt/Decorations/Areas/Doors/SpawnPoints/HidingSpots/DropPoints/Match.
     ///
-    /// All buildings share one world scale (calibrated per image so storeys line up), and each block is packed from
-    /// the buildings' natural widths with alleys taking up the slack. Every lot is solid for the block's full depth,
-    /// and a backdrop of rear rooftops fills the space behind shorter buildings, so nothing walkable hides behind art.
+    /// All buildings share one world scale (Art/Buildings/buildings.json), and each block is packed from the
+    /// buildings' footprints with alleys between them. Every run of buildings is solid for the block's full depth,
+    /// and rear buildings fill the space behind, so nothing walkable hides behind art.
     /// </summary>
     public static class GreyboxCityGenerator
     {
@@ -61,6 +64,7 @@ namespace Spy.EditorTools
         {
             public string art, kind;
             public float widthTiles;
+            public float door = -1f;   // door centre, tiles from the left edge; -1 = centred
             public int storeys;
         }
 
@@ -96,8 +100,11 @@ namespace Spy.EditorTools
         static readonly Dictionary<string, Tile> Tiles = new();
         static readonly Dictionary<string, ImportedSprite> SpriteCache = new();
         static Tilemap _ground, _walls;
-        static Transform _art, _decor, _areas, _doors, _spawns;
-        static int _shopIndex, _alleyIndex, _blockIndex, _rearIndex;
+        static Transform _art, _decor, _areas, _doors, _spawns, _spots, _drops, _sites;
+        static int _shopIndex, _alleyIndex, _blockIndex, _rearIndex, _spotId;
+        static int _blockX, _blockY;                 // block being built, for alley hints
+        static int _furnishArea;                     // interior being furnished
+        static string _furnishName;
 
         struct ImportedSprite
         {
@@ -138,12 +145,13 @@ namespace Spy.EditorTools
         {
             SpriteCache.Clear();
             LoadManifest();
+            MissionContentBuilder.EnsureContent();
             LoadOrCreateTiles();
             CreateTrims();
             ConfigureYSorting();
 
             var scene = EditorSceneManager.OpenScene(ScenePath);
-            foreach (var name in new[] { "World", "BuildingArt", "Decorations", "Areas", "Doors", "SpawnPoints", "Map" })
+            foreach (var name in new[] { "World", "BuildingArt", "Decorations", "Areas", "Doors", "SpawnPoints", "HidingSpots", "DropPoints", "MissionSites", "Match", "Map" })
             {
                 var old = GameObject.Find(name);
                 if (old != null) Object.DestroyImmediate(old);
@@ -158,19 +166,30 @@ namespace Spy.EditorTools
             _areas = new GameObject("Areas").transform;
             _doors = new GameObject("Doors").transform;
             _spawns = new GameObject("SpawnPoints").transform;
+            _spots = new GameObject("HidingSpots").transform;
+            _drops = new GameObject("DropPoints").transform;
+            _sites = new GameObject("MissionSites").transform;
+            _spotId = 100;
             _shopIndex = 0;
             _alleyIndex = 0;
             _blockIndex = 0;
             _rearIndex = 0;
 
             PaintCity();
+            AddDropPoints();
+            AddCitySites();
+            var match = new GameObject("Match").AddComponent<MatchManager>();
+            var so = new SerializedObject(match);
+            // Load it again: saving the catalog re-imports it, which replaces the instance EnsureContent returned.
+            so.FindProperty("catalog").objectReferenceValue = AssetDatabase.LoadAssetAtPath<MissionCatalog>(MissionContentBuilder.CatalogPath);
+            so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             int buildings = 0;
             foreach (Transform t in _art) if (t.GetComponent<BuildingArt>() != null) buildings++;
             Debug.Log($"[CityGen] City {CityW}×{CityH} tiles, {buildings} buildings, {_alleyIndex} alleys, " +
-                      $"{_decor.childCount} decorations, interiors at x={InteriorX}");
+                      $"{_decor.childCount} decorations, {_spots.childCount} hiding spots, {_drops.childCount} drop points, {_sites.childCount} mission sites, interiors at x={InteriorX}");
         }
 
         // ---------------- Sorting ----------------
@@ -372,12 +391,21 @@ namespace Spy.EditorTools
 
         class EnterableSpec
         {
-            public string Name, Art, Floor;
+            public string Name, Art, Floor;     // Art: path under Art/, as in buildings.json
             public int AreaId, StreetDoorId, InsideDoorId, InteriorW, InteriorH;
             public Furnish Furnish;
+            public WorldFlags LockedUntil;      // street door locked until this happens (None = open)
+            public string StreetSite;           // mission site just outside the street door, if any
         }
 
         static float BaseWidth(string art) => ImportSprite(art, Scale.Template).BaseWidth;
+
+        /// <summary>Where a building's door is relative to its centre, in tiles (from buildings.json).</summary>
+        static float DoorOffset(string art)
+        {
+            var e = Entry(art);
+            return e.door < 0 ? 0f : e.door - e.widthTiles / 2f;
+        }
         static string ShopAt(int i) => $"Buildings/Shops/{ShopArt[(i + i / ShopArt.Length) % ShopArt.Length]}.png";
 
         /// <summary>
@@ -394,7 +422,7 @@ namespace Spy.EditorTools
             float used = 0;
             if (enterable != null)
             {
-                var art = $"Buildings/Enterable/{enterable.Art}.png";
+                var art = enterable.Art;
                 buildings.Add(new Lot { Kind = LotKind.Enterable, Width = BaseWidth(art), Art = art });
                 used += buildings[0].Width;
             }
@@ -481,7 +509,8 @@ namespace Spy.EditorTools
                 float height = PlaceBuilding(name, lot.Art, centre, baseY, lot.Flip, frontScale);
                 runShortestFront = Mathf.Min(runShortestFront, height);
 
-                if (lot.Kind == LotKind.Enterable) BuildInterior(enterable, centre, baseY, ref interiorY);
+                if (lot.Kind == LotKind.Enterable)
+                    BuildInterior(enterable, centre + DoorOffset(lot.Art) * frontScale, baseY, ref interiorY);
                 x += lot.Width;
             }
             EndRun(x);
@@ -664,7 +693,7 @@ namespace Spy.EditorTools
             return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
-        static Sprite _roof, _wallShadow, _alleyFloor;
+        static Sprite _roof, _wallShadow, _alleyFloor, _dropMarker;
 
         static void CreateTrims()
         {
@@ -682,6 +711,13 @@ namespace Spy.EditorTools
             // Alley paving: worn slabs, half a tile each, rows staggered.
             var paving = new Color32(107, 106, 102, 255);
             var pavingJoint = new Color32(88, 87, 84, 255);
+            // Drop point marker: a soft disc with a brighter rim, tinted per drop point.
+            _dropMarker = TrimSprite("drop-marker", TrimPx, TrimPx, (x, y, w, h) =>
+            {
+                float d = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(w / 2f, h / 2f)) / (w / 2f);
+                byte a = d > 1f ? (byte)0 : d > 0.82f ? (byte)255 : (byte)110;
+                return new Color32(255, 255, 255, a);
+            });
             _alleyFloor = TrimSprite("alley-floor", TrimPx, TrimPx, (x, y, w, h) =>
             {
                 int half = TrimPx / 2;
@@ -769,14 +805,103 @@ namespace Spy.EditorTools
             float Right(float w) => x + width - 0.05f - w / 2f;
 
             const float dumpsterW = 1.3f, trashW = 1.2f, boxesW = 1.0f, catW = 0.6f;
-            PlaceProp("dumpster", new Vector2(dumpsterLeft ? Left(dumpsterW) : Right(dumpsterW), baseY + 3.5f), dumpsterW, solid: true, flip: !dumpsterLeft);
-            PlaceProp("trash", new Vector2(dumpsterLeft ? Right(trashW) : Left(trashW), baseY + 8.5f), trashW, solid: true, flip: dumpsterLeft);
+            var dumpster = new Vector2(dumpsterLeft ? Left(dumpsterW) : Right(dumpsterW), baseY + 3.5f);
+            var trash = new Vector2(dumpsterLeft ? Right(trashW) : Left(trashW), baseY + 8.5f);
+            PlaceProp("dumpster", dumpster, dumpsterW, solid: true, flip: !dumpsterLeft);
+            PlaceProp("trash", trash, trashW, solid: true, flip: dumpsterLeft);
+            // Both are hiding spots, searched from the lane beside them.
+            string hint = AlleyHint();
+            AddSpot("dumpster", dumpster + new Vector2(0, 0.5f), Area.City, hint);
+            AddSpot("bin", trash + new Vector2(0, 0.5f), Area.City, hint);
             if (k % 3 != 2) PlaceProp("boxes", new Vector2(dumpsterLeft ? Left(boxesW) : Right(boxesW), baseY + 12.5f), boxesW, solid: true);
             if (k % 2 == 1) PlaceProp("cat", new Vector2(dumpsterLeft ? Right(catW) : Left(catW), baseY + 5.2f), catW, solid: false, flip: k % 4 == 1);
 
             // Washing lines span wall to wall, drawn above everything at street level.
             foreach (float y in k % 2 == 0 ? new[] { baseY + 6f } : new[] { baseY + 4.5f, baseY + 10.5f })
                 PlaceProp("washing-line", new Vector2(x + width / 2f, y), width + 1f, solid: false, order: OverheadOrder);
+        }
+
+        // ---------------- Hiding spots and drop points ----------------
+
+        static string AlleyHint()
+        {
+            string row = _blockY switch { 0 => "south", 1 => "middle", _ => "north" };
+            string col = _blockX switch { 0 => "far west", 1 => "west", 2 => "east", _ => "far east" };
+            return $"an alley ({row}, {col})";
+        }
+
+        static void AddSpot(string label, Vector2 position, int areaId, string hint)
+        {
+            var go = new GameObject($"Spot {_spotId}: {label} ({hint})");
+            go.transform.SetParent(_spots, false);
+            go.transform.position = position;
+            go.AddComponent<HidingSpot>().Configure(_spotId++, areaId, label, hint);
+        }
+
+        /// <summary>A spot on furniture in the interior being furnished (world position of its centre).</summary>
+        static void FurnitureSpot(string label, float x, float y) =>
+            AddSpot(label, new Vector2(x, y), _furnishArea, $"inside the {_furnishName}");
+
+        static void InteriorSite(string key, float x, float y, string name, WorldFlags alt = WorldFlags.None) =>
+            AddSite(key, new Vector2(x, y), _furnishArea, name, alt: alt);
+
+        /// <summary>A mission site: a small marker on the ground where a step happens.</summary>
+        static void AddSite(string key, Vector2 position, int areaId, string name,
+            WorldFlags show = WorldFlags.None, WorldFlags alt = WorldFlags.None, float size = 1.1f, Color? color = null)
+        {
+            var go = new GameObject($"Site {key}: {name}");
+            go.transform.SetParent(_sites, false);
+            go.transform.position = position;
+            var marker = new GameObject("Marker").AddComponent<SpriteRenderer>();
+            marker.transform.SetParent(go.transform, false);
+            marker.sprite = _dropMarker;
+            marker.transform.localPosition = new Vector3(0, -size / 2f, 0);
+            marker.transform.localScale = new Vector3(size, size, 1f);
+            marker.color = color ?? new Color(0.95f, 0.35f, 0.3f, 0.6f);
+            marker.sortingOrder = -5;
+            go.AddComponent<MissionSite>().Configure(key, areaId, name, marker, show, alt);
+        }
+
+        /// <summary>City-wide sites: the substation, garage and gate on the outer roads, and the VIP's spot.</summary>
+        static void AddCitySites()
+        {
+            const int pitchX = BlockW + Road, pitchY = BlockH + Road;
+            float midY = OY + pitchY + Road + BlockH / 2f;
+            AddSite(MissionContentBuilder.Substation, new Vector2(OX + Road / 2f, midY), Area.City, "the substation");
+            AddSite(MissionContentBuilder.Garage, new Vector2(OX + CityW - Road / 2f, midY), Area.City, "the garage");
+            AddSite(MissionContentBuilder.CityGate, new Vector2(OX + CityW - Road / 2f, OY + Road / 2f), Area.City, "the city gate");
+            // The VIP stands near the fountain when visiting (shown only then).
+            float cx = OX + pitchX + Road + BlockW / 2f, cy = OY + pitchY + Road + BlockH / 2f;
+            AddSite(MissionContentBuilder.Vip, new Vector2(cx + 5f, cy + 2f), Area.City, "the VIP",
+                show: WorldFlags.VipPresent, size: 1.4f, color: new Color(1f, 0.84f, 0.2f, 0.95f));
+        }
+
+        /// <summary>Public landmarks where spies deliver: two in the open blocks, two on the south road.</summary>
+        static void AddDropPoints()
+        {
+            const int pitchX = BlockW + Road, pitchY = BlockH + Road;
+            int plazaX = pitchX + Road + OX, parkX = 2 * pitchX + Road + OX, midY = pitchY + Road + OY;
+            var points = new (string name, Vector2 pos, Color color)[]
+            {
+                ("the plaza fountain", new Vector2(plazaX + BlockW / 2f, midY + BlockH / 2f - 2.2f), new Color(1f, 0.45f, 0.85f)),
+                ("the park lawn", new Vector2(parkX + 20f, midY + 9f), new Color(1f, 0.75f, 0.3f)),
+                ("the south-west crossroads", new Vector2(OX + pitchX + Road / 2f, OY + Road / 2f), new Color(0.45f, 0.8f, 1f)),
+                ("the south-east crossroads", new Vector2(OX + 3 * pitchX + Road / 2f, OY + Road / 2f), new Color(0.6f, 1f, 0.5f)),
+            };
+            for (int i = 0; i < points.Length; i++)
+            {
+                var go = new GameObject($"Drop {i + 1}: {points[i].name}");
+                go.transform.SetParent(_drops, false);
+                go.transform.position = points[i].pos;
+                var marker = new GameObject("Marker").AddComponent<SpriteRenderer>();
+                marker.transform.SetParent(go.transform, false);
+                marker.sprite = _dropMarker;                         // bottom-centre pivot, so lower it by half
+                marker.transform.localPosition = new Vector3(0, -0.9f, 0);
+                marker.transform.localScale = new Vector3(1.8f, 1.8f, 1f);
+                marker.color = new Color(points[i].color.r, points[i].color.g, points[i].color.b, 0.8f);
+                marker.sortingOrder = -5;   // on the ground, under players
+                go.AddComponent<DropPoint>().Configure(i + 1, Area.City, points[i].name, marker);
+            }
         }
 
         // ---------------- Painting ----------------
@@ -823,15 +948,19 @@ namespace Spy.EditorTools
                 if (i == 0 || j == 0 || i == CityW - 1 || j == CityH - 1) W(i + OX, j + OY, "Fence");
             }
 
-            var cafe = new EnterableSpec { Name = "Café", Art = "cafe", AreaId = 1, StreetDoorId = 10, InsideDoorId = 11, InteriorW = 16, InteriorH = 11, Floor = "FloorWood", Furnish = CafeFurniture };
-            var office = new EnterableSpec { Name = "Office", Art = "office", AreaId = 2, StreetDoorId = 20, InsideDoorId = 21, InteriorW = 24, InteriorH = 14, Floor = "FloorCarpet", Furnish = OfficeFurniture };
-            var museum = new EnterableSpec { Name = "Museum", Art = "museum", AreaId = 3, StreetDoorId = 30, InsideDoorId = 31, InteriorW = 28, InteriorH = 18, Floor = "FloorTile", Furnish = MuseumFurniture };
+            var cafe = new EnterableSpec { Name = "Café", Art = "Buildings/Enterable/cafe.png", AreaId = 1, StreetDoorId = 10, InsideDoorId = 11, InteriorW = 16, InteriorH = 11, Floor = "FloorWood", Furnish = CafeFurniture };
+            var office = new EnterableSpec { Name = "Office", Art = "Buildings/Enterable/office.png", AreaId = 2, StreetDoorId = 20, InsideDoorId = 21, InteriorW = 24, InteriorH = 14, Floor = "FloorCarpet", Furnish = OfficeFurniture };
+            var museum = new EnterableSpec { Name = "Museum", Art = "Buildings/Enterable/museum.png", AreaId = 3, StreetDoorId = 30, InsideDoorId = 31, InteriorW = 28, InteriorH = 18, Floor = "FloorTile", Furnish = MuseumFurniture };
+            // A private house (the apartment art, door off to one side), locked until a Safe Cracker picks it.
+            var townhouse = new EnterableSpec { Name = "Townhouse", Art = "Buildings/Shops/apartment.png", AreaId = 4, StreetDoorId = 40, InsideDoorId = 41, InteriorW = 14, InteriorH = 10, Floor = "FloorWood", Furnish = TownhouseFurniture,
+                                                LockedUntil = WorldFlags.TownhouseOpen, StreetSite = MissionContentBuilder.TownhouseDoor };
 
             int interiorY = OY + 6;
             for (int by = BlocksY - 1; by >= 0; by--)
             for (int bx = 0; bx < BlocksX; bx++)
             {
                 int x0 = bx * pitchX + Road + OX, y0 = by * pitchY + Road + OY;
+                _blockX = bx; _blockY = by;
                 switch ((bx, by))
                 {
                     case (1, 1): Plaza(x0, y0); break;
@@ -839,6 +968,7 @@ namespace Spy.EditorTools
                     case (0, 1): BuildBlock(x0, y0, cafe, ref interiorY); break;
                     case (3, 1): BuildBlock(x0, y0, office, ref interiorY); break;
                     case (1, 2): BuildBlock(x0, y0, museum, ref interiorY); break;
+                    case (2, 2): BuildBlock(x0, y0, townhouse, ref interiorY); break;
                     default: BuildBlock(x0, y0, null, ref interiorY); break;
                 }
             }
@@ -868,6 +998,7 @@ namespace Spy.EditorTools
             // Sparse trees: final tree art will be big, so keep plenty of space between them.
             foreach (var (tx, ty) in new[] { (6, 5), (15, 11), (24, 5), (9, 15), (27, 14) })
                 W(x0 + tx, y0 + ty, "Tree");
+            AddSite(MissionContentBuilder.RadioMast, new Vector2(x0 + 8.5f, y0 + 11.5f), Area.City, "the radio mast");
         }
 
         delegate void Furnish(int x, int y, int w, int h);
@@ -883,6 +1014,8 @@ namespace Spy.EditorTools
             int innerDoorX = ix + iw / 2;
             ClearW(innerDoorX, iy);
             G(innerDoorX, iy, "Door");
+            _furnishArea = spec.AreaId;
+            _furnishName = spec.Name;
             spec.Furnish(ix, iy, iw, ih);
 
             AddArea(spec.AreaId, spec.Name, new Rect(ix - 1, iy - 1, iw + 2, ih + 2));
@@ -890,7 +1023,9 @@ namespace Spy.EditorTools
             // The street door sits just inside the building's front edge, under its centred door art.
             var street = AddDoor($"{spec.Name} (street)", new Vector2(streetDoorX, baseY + 0.5f));
             var inside = AddDoor($"{spec.Name} (inside)", new Vector2(innerDoorX + 0.5f, iy + 0.5f));
-            street.Configure(spec.StreetDoorId, Area.City, inside, new Vector2(0, -1.5f));
+            street.Configure(spec.StreetDoorId, Area.City, inside, new Vector2(0, -1.5f), spec.LockedUntil);
+            if (spec.StreetSite != null)
+                AddSite(spec.StreetSite, new Vector2(streetDoorX, baseY - 1.2f), Area.City, $"the {spec.Name.ToLower()} door");
             inside.Configure(spec.InsideDoorId, spec.AreaId, street, new Vector2(0, 1.5f));
         }
 
@@ -901,6 +1036,11 @@ namespace Spy.EditorTools
             FillW(x + 1, y + h - 3, w - 2, 2, "Furniture");          // counter along the back
             foreach (var (tx, ty) in new[] { (3, 3), (11, 3), (3, 6), (5, 8), (11, 6) })
                 FillW(x + tx, y + ty, 2, 1, "Furniture");              // tables
+            FurnitureSpot("counter", x + 3.5f, y + h - 2.5f);
+            FurnitureSpot("counter", x + w - 3.5f, y + h - 2.5f);
+            foreach (var (tx, ty) in new[] { (3, 3), (11, 6), (5, 8) })
+                FurnitureSpot("table", x + tx + 1f, y + ty + 0.5f);
+            InteriorSite(MissionContentBuilder.CafeBug, x + 13.5f, y + 3.5f, "the Café");
         }
 
         static void OfficeFurniture(int x, int y, int w, int h)
@@ -910,6 +1050,12 @@ namespace Spy.EditorTools
                 if (yy < y + 5 || yy > y + 8) W(split, yy, "WallInterior"); // divider with a doorway
             foreach (var (tx, ty) in new[] { (2, 3), (2, 7), (2, 10), (6, 3), (6, 7), (6, 10), (15, 3), (19, 3), (15, 10), (19, 10) })
                 FillW(x + tx, y + ty, 3, 1, "Furniture");              // desks
+            foreach (var (tx, ty) in new[] { (2, 3), (6, 7), (2, 10), (15, 3), (19, 10), (15, 10) })
+                FurnitureSpot("desk", x + tx + 1.5f, y + ty + 0.5f);
+            InteriorSite(MissionContentBuilder.OfficeWindow, x + 20.5f, y + 12.5f, "the Office top-floor window");
+            InteriorSite(MissionContentBuilder.OfficeCopier, x + 4.5f, y + 12.5f, "the Office copier");
+            InteriorSite(MissionContentBuilder.OfficeFiles, x + 14.5f, y + 12.5f, "the Office files");
+            InteriorSite(MissionContentBuilder.OfficeBug, x + 8.5f, y + 5.5f, "the Office");
         }
 
         static void MuseumFurniture(int x, int y, int w, int h)
@@ -919,6 +1065,20 @@ namespace Spy.EditorTools
                     if (yy < y + 7 || yy > y + 10) W(split, yy, "WallInterior");
             foreach (var (tx, ty) in new[] { (3, 4), (6, 12), (3, 14), (12, 5), (16, 13), (23, 5), (25, 12), (22, 14) })
                 W(x + tx, y + ty, "Furniture");                        // display pedestals
+            foreach (var (tx, ty) in new[] { (3, 4), (6, 12), (12, 5), (23, 5), (25, 12) })
+                FurnitureSpot("display case", x + tx + 0.5f, y + ty + 0.5f);
+            InteriorSite(MissionContentBuilder.MuseumVault, x + 26.5f, y + 8.5f, "the Museum vault", alt: WorldFlags.VaultBlown);
+            InteriorSite(MissionContentBuilder.MuseumDiamond, x + 14.5f, y + 15.5f, "the diamond case");
+            InteriorSite(MissionContentBuilder.MuseumBug, x + 4.5f, y + 9.5f, "the Museum");
+        }
+
+        /// <summary>No hiding spots here: it's locked until someone picks it, so items there could be unreachable.</summary>
+        static void TownhouseFurniture(int x, int y, int w, int h)
+        {
+            FillW(x + 2, y + 5, 3, 1, "Furniture");                    // sofa
+            FillW(x + 1, y + h - 2, 4, 1, "Furniture");                // bookcase
+            FillW(x + 10, y + h - 2, 3, 1, "Furniture");               // sideboard
+            InteriorSite(MissionContentBuilder.TownhouseSafe, x + 11.5f, y + 6.5f, "the townhouse safe");
         }
 
         static void AddArea(int id, string name, Rect bounds)

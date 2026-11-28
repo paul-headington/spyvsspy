@@ -1,0 +1,80 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf7e1ba4334593145843bee829cd0a5d, type: 3}
+  m_Name: Wiretap
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.MissionDefinition
+  title: Wiretap
+  briefing: "Put ears in the Caf\xE9, the Office and the Museum, then splice the lines into the radio mast in the park."
+  items:
+  - {fileID: 11400000, guid: 36765bbae52202c4c9105543eefbbfac, type: 2}
+  - {fileID: 11400000, guid: d5cf46bd5cdc6fd4a8da1173f8c495f0, type: 2}
+  - {fileID: 11400000, guid: 9cd0dea30384b5c4988e07ac19953981, type: 2}
+  - {fileID: 11400000, guid: 4113648ffa4435e43aa1ff88da05ea56, type: 2}
+  steps:
+  - kind: 1
+    verb: "Bug the Caf\xE9"
+    site: cafe-bug
+    uses:
+    - {fileID: 11400000, guid: 36765bbae52202c4c9105543eefbbfac, type: 2}
+    - {fileID: 11400000, guid: d5cf46bd5cdc6fd4a8da1173f8c495f0, type: 2}
+    consumes: 0
+    needs: 
+    produces: 
+    seconds: 4
+    requires: 0
+    triggers: 0
+  - kind: 1
+    verb: Bug the Office
+    site: office-bug
+    uses:
+    - {fileID: 11400000, guid: 36765bbae52202c4c9105543eefbbfac, type: 2}
+    - {fileID: 11400000, guid: d5cf46bd5cdc6fd4a8da1173f8c495f0, type: 2}
+    consumes: 0
+    needs: 
+    produces: 
+    seconds: 4
+    requires: 0
+    triggers: 0
+  - kind: 1
+    verb: Bug the Museum
+    site: museum-bug
+    uses:
+    - {fileID: 11400000, guid: 36765bbae52202c4c9105543eefbbfac, type: 2}
+    - {fileID: 11400000, guid: d5cf46bd5cdc6fd4a8da1173f8c495f0, type: 2}
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 4
+    requires: 0
+    triggers: 0
+  - kind: 1
+    verb: Splice in and transmit
+    site: radio-mast
+    uses:
+    - {fileID: 11400000, guid: 9cd0dea30384b5c4988e07ac19953981, type: 2}
+    - {fileID: 11400000, guid: 4113648ffa4435e43aa1ff88da05ea56, type: 2}
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 6
+    requires: 0
+    triggers: 0
+  - kind: 2
+    verb: Get away
+    site: 
+    uses: []
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 2
+    requires: 0
+    triggers: 0

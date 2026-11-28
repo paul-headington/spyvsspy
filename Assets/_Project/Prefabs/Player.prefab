@@ -18,6 +18,8 @@ GameObject:
   - component: {fileID: 8160534711427399965}
   - component: {fileID: 2847175768412694462}
   - component: {fileID: 1062210685202793186}
+  - component: {fileID: 6440614202565019273}
+  - component: {fileID: 7571453092795909638}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -251,6 +253,32 @@ MonoBehaviour:
   ShowTopMostFoldoutHeaderGroup: 1
   fadeSeconds: 0.25
   useCooldown: 0.75
+--- !u!114 &6440614202565019273
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1347279643271441978}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0b9be2ab487c4d94fb1a2e081a1beb2c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.PlayerMission
+  ShowTopMostFoldoutHeaderGroup: 1
+--- !u!114 &7571453092795909638
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1347279643271441978}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 66e37491e417cc241aa6d6b987316b28, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Player.PlayerInteract
+  ShowTopMostFoldoutHeaderGroup: 1
 --- !u!1 &2399831879621074374
 GameObject:
   m_ObjectHideFlags: 0

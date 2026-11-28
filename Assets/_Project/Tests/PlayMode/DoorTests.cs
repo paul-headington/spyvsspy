@@ -63,7 +63,7 @@ namespace Spy.Tests
         public IEnumerator EveryDoorIsLinkedBothWaysWithArrivalsInsideTheirAreas()
         {
             yield return StartHostInGame();
-            Assert.That(Door.All.Count, Is.EqualTo(6), "Expected 3 buildings × 2 doors");
+            Assert.That(Door.All.Count, Is.EqualTo(8), "Expected 4 buildings × 2 doors");
 
             foreach (var door in Door.All)
             {

@@ -44,8 +44,13 @@ Lobby ─► Briefing ─► Hunt ───────────────�
 ```
 
 ### Missions
-- Each spy is secretly given one **mission** at the start, e.g. *"Steal the prototype"*: Keycard, Blueprints, USB drive,
-  Lab coat → deliver to **the Docks warehouse**.
+- Each spy is secretly given one **mission** at the start: four items to find, then **steps** that use them, ending in a
+  getaway. E.g. *Big Bang*: Dynamite, Detonator, Timer, Wire cutters → wire up the bomb → plant it at the Museum vault
+  (the bang is heard city-wide) → get away. Eight missions so far: The Long Shot, Big Bang, Safe Cracker, Cat Burglar,
+  The Switch, Wiretap, Blackout, Getaway (see the README for the full table).
+- Steps happen at public **mission sites** and take a few seconds in plain view, so a spy at work gives themselves
+  away. Some steps change the world for everyone: the vault blows, the Townhouse lock stays picked, the city goes
+  dark. Some can only be done when the world allows: the sniper's shot only while the VIP is in the plaza.
 - Missions draw from a shared **item pool** (12–16 item types). Each mission needs ~4 items, and missions are generated so
   that every spy shares 1–2 items with at least one rival. Those items are **contested**.
 - Your mission, item list and drop point are known **only to you** (sent privately by the host).
@@ -177,8 +182,8 @@ Assets/_Project/
 |---|---|---|---|
 | M0 | ✅ **Setup** | Unity 6 project, URP 2D, packages, Git/LFS, CI | done |
 | M1 | ✅ **Net prototype** | Relay + Lobby by code, synced movement, names/colours, greybox | done |
-| M2 | **City & buildings** | Tilemap greybox city, 3 enterable buildings, door portals + fade, Area system, area-based network visibility, camera bounds | 3–4 wk |
-| M3 | **Missions & items** | Item/mission data, secret mission assignment, hiding spots + timed search, inventory, contested copies + respawn, drop-point delivery, win + time-limit tiebreak, match flow (lobby → briefing → hunt → results) | 3–4 wk |
+| M2 | ✅ **City & buildings** | Tilemap greybox city, 3 enterable buildings, door portals + fade, Area system, area-based network visibility, camera bounds | 3–4 wk |
+| M3 | **Missions & items** | Item/mission data, secret mission assignment, hiding spots + timed search, inventory, contested copies + respawn, drop-point delivery, win + time-limit tiebreak, match flow (lobby → briefing → hunt → results). *Done in greybox: 8 missions with steps (prepare → job → getaway), 4 items each, 25 item types, mission sites, a locked Townhouse, public world events (VIP visits, vault explosion, blackout). Next: playtest with several players, a proper briefing/results UI, and an anonymous "a spy is on their last step" alert* | 3–4 wk |
 | M4 | **Traps & respawn** | Trap kit + 3–4 trap types, placement rules, owner-only visibility, stun/slow/"death" (placeholder animation), item drop on death, safehouse respawn, sprint + host speed checks | 3 wk |
 | M5 | **NPCs & blending in** | NPC crowd (waypoints + grid A*, enter/exit buildings), shared appearance pool, players disguised as townsfolk, no world name tags, disguise shop | 3–4 wk |
 | M6 | **First playable** | Playtests with 4–8 players (PC + Android), balance (map size, items, charges, timers), quick-chat / text chat, NPC performance budget | 2–3 wk |

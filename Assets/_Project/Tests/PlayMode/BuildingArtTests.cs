@@ -20,7 +20,7 @@ namespace Spy.Tests
             HostPlayer.GetComponent<Collider2D>().enabled = false;
 
             var buildings = Object.FindObjectsByType<BuildingArt>();
-            Assert.That(buildings.Count(b => b.name.StartsWith("Enterable")), Is.EqualTo(3));
+            Assert.That(buildings.Count(b => b.name.StartsWith("Enterable")), Is.EqualTo(4)); // Café, Office, Museum, Townhouse
             Assert.That(buildings.Length, Is.GreaterThanOrEqualTo(30), "Blocks should be packed with buildings");
 
             // Street-front buildings: back-row buildings deliberately overhang the road to the north (see below).

@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf7e1ba4334593145843bee829cd0a5d, type: 3}
+  m_Name: Safe Cracker
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.MissionDefinition
+  title: Safe Cracker
+  briefing: A ledger full of secrets sits in the safe of a locked townhouse. Pick the lock, crack the safe and walk out with the book.
+  items:
+  - {fileID: 11400000, guid: a186556dc54b92146b649990ed1d5377, type: 2}
+  - {fileID: 11400000, guid: 7866b88b9b6fbc54194b734d053498a4, type: 2}
+  - {fileID: 11400000, guid: 5f26ea744ff9cc544b023d835c05743c, type: 2}
+  - {fileID: 11400000, guid: c29c0a047260fc14b8a542122b64ae2e, type: 2}
+  steps:
+  - kind: 1
+    verb: Pick the lock
+    site: townhouse-door
+    uses:
+    - {fileID: 11400000, guid: a186556dc54b92146b649990ed1d5377, type: 2}
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 5
+    requires: 0
+    triggers: 4
+  - kind: 1
+    verb: Crack the safe
+    site: townhouse-safe
+    uses:
+    - {fileID: 11400000, guid: 7866b88b9b6fbc54194b734d053498a4, type: 2}
+    - {fileID: 11400000, guid: 5f26ea744ff9cc544b023d835c05743c, type: 2}
+    - {fileID: 11400000, guid: c29c0a047260fc14b8a542122b64ae2e, type: 2}
+    consumes: 1
+    needs: 
+    produces: Ledger
+    seconds: 10
+    requires: 0
+    triggers: 0
+  - kind: 2
+    verb: Get away with the ledger
+    site: 
+    uses: []
+    consumes: 1
+    needs: Ledger
+    produces: 
+    seconds: 2
+    requires: 0
+    triggers: 0

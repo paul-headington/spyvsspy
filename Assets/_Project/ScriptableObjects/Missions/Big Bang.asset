@@ -1,0 +1,56 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bf7e1ba4334593145843bee829cd0a5d, type: 3}
+  m_Name: Big Bang
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.MissionDefinition
+  title: Big Bang
+  briefing: The Museum vault needs opening, loudly. Wire up a bomb, cut the alarm and plant it against the vault wall. Then be somewhere else.
+  items:
+  - {fileID: 11400000, guid: da8e5d972ef51b549bef7e8ab0fd0511, type: 2}
+  - {fileID: 11400000, guid: f80debf776fe93c43bf0d2693b9c13bc, type: 2}
+  - {fileID: 11400000, guid: f4717ac5ebb49ad4d858fd25eb2e8336, type: 2}
+  - {fileID: 11400000, guid: 4113648ffa4435e43aa1ff88da05ea56, type: 2}
+  steps:
+  - kind: 0
+    verb: Wire up the bomb
+    site: 
+    uses:
+    - {fileID: 11400000, guid: da8e5d972ef51b549bef7e8ab0fd0511, type: 2}
+    - {fileID: 11400000, guid: f80debf776fe93c43bf0d2693b9c13bc, type: 2}
+    - {fileID: 11400000, guid: f4717ac5ebb49ad4d858fd25eb2e8336, type: 2}
+    consumes: 1
+    needs: 
+    produces: Bomb
+    seconds: 6
+    requires: 0
+    triggers: 0
+  - kind: 1
+    verb: Plant the bomb
+    site: museum-vault
+    uses:
+    - {fileID: 11400000, guid: 4113648ffa4435e43aa1ff88da05ea56, type: 2}
+    consumes: 1
+    needs: Bomb
+    produces: 
+    seconds: 6
+    requires: 0
+    triggers: 2
+  - kind: 2
+    verb: Get away
+    site: 
+    uses: []
+    consumes: 1
+    needs: 
+    produces: 
+    seconds: 2
+    requires: 0
+    triggers: 0
