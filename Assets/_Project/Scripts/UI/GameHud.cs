@@ -46,7 +46,7 @@ namespace Spy.UI
             }
             DrawPrompt();
 
-            GUI.Label(new Rect(10, DebugGui.Height - 30, 640, 24), "Move: WASD / arrows / stick    Use: E (doors, search, mission steps)");
+            GUI.Label(new Rect(10, DebugGui.Height - 30, 820, 24), "Move: WASD / arrows / stick    Run: Shift (stands out)    Use: E (doors, search, mission steps)");
         }
 
         static void DrawRoomBox(SessionManager sm, NetworkManager nm, PlayerMission mission, MatchManager match)

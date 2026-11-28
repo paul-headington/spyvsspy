@@ -1,9 +1,11 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Spy.Core;
 using Spy.Items;
 using Spy.Map;
 using Spy.Missions;
+using Spy.NPC;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -102,7 +104,10 @@ namespace Spy.EditorTools
         static Tilemap _ground, _walls;
         static Transform _art, _decor, _areas, _doors, _spawns, _spots, _drops, _sites;
         static int _shopIndex, _alleyIndex, _blockIndex, _rearIndex, _spotId;
-        static int _blockX, _blockY;                 // block being built, for alley hints
+        static int _blockX, _blockY;                 // block being built, for alley hints and routes
+        static WaypointGraph _routes;
+        static readonly List<float> _windows = new();   // shopfront centres along the block being built
+        static readonly Dictionary<(int, int), (int sw, int se, int ne, int nw)> _blockCorners = new();
         static int _furnishArea;                     // interior being furnished
         static string _furnishName;
 
@@ -146,12 +151,14 @@ namespace Spy.EditorTools
             SpriteCache.Clear();
             LoadManifest();
             MissionContentBuilder.EnsureContent();
+            CharacterContentBuilder.EnsureContent();
+            var npcPrefab = NpcContentBuilder.EnsurePrefab();
             LoadOrCreateTiles();
             CreateTrims();
             ConfigureYSorting();
 
             var scene = EditorSceneManager.OpenScene(ScenePath);
-            foreach (var name in new[] { "World", "BuildingArt", "Decorations", "Areas", "Doors", "SpawnPoints", "HidingSpots", "DropPoints", "MissionSites", "Match", "Map" })
+            foreach (var name in new[] { "World", "BuildingArt", "Decorations", "Areas", "Doors", "SpawnPoints", "HidingSpots", "DropPoints", "MissionSites", "Match", "NpcRoutes", "Npcs", "Map" })
             {
                 var old = GameObject.Find(name);
                 if (old != null) Object.DestroyImmediate(old);
@@ -169,6 +176,8 @@ namespace Spy.EditorTools
             _spots = new GameObject("HidingSpots").transform;
             _drops = new GameObject("DropPoints").transform;
             _sites = new GameObject("MissionSites").transform;
+            _routes = new GameObject("NpcRoutes").AddComponent<WaypointGraph>();
+            _blockCorners.Clear();
             _spotId = 100;
             _shopIndex = 0;
             _alleyIndex = 0;
@@ -178,6 +187,11 @@ namespace Spy.EditorTools
             PaintCity();
             AddDropPoints();
             AddCitySites();
+            ConnectBlockRoutes();
+            var spawner = new GameObject("Npcs").AddComponent<NpcSpawner>();
+            var spawnerSo = new SerializedObject(spawner);
+            spawnerSo.FindProperty("npcPrefab").objectReferenceValue = npcPrefab.GetComponent<Unity.Netcode.NetworkObject>();
+            spawnerSo.ApplyModifiedPropertiesWithoutUndo();
             var match = new GameObject("Match").AddComponent<MatchManager>();
             var so = new SerializedObject(match);
             // Load it again: saving the catalog re-imports it, which replaces the instance EnsureContent returned.
@@ -189,7 +203,7 @@ namespace Spy.EditorTools
             int buildings = 0;
             foreach (Transform t in _art) if (t.GetComponent<BuildingArt>() != null) buildings++;
             Debug.Log($"[CityGen] City {CityW}×{CityH} tiles, {buildings} buildings, {_alleyIndex} alleys, " +
-                      $"{_decor.childCount} decorations, {_spots.childCount} hiding spots, {_drops.childCount} drop points, {_sites.childCount} mission sites, interiors at x={InteriorX}");
+                      $"{_decor.childCount} decorations, {_spots.childCount} hiding spots, {_drops.childCount} drop points, {_sites.childCount} mission sites, {_routes.Count} route points ({_routes.Edges.Count} edges), interiors at x={InteriorX}");
         }
 
         // ---------------- Sorting ----------------
@@ -507,6 +521,7 @@ namespace Spy.EditorTools
                 float centre = x + lot.Width / 2f;
                 var name = lot.Kind == LotKind.Enterable ? $"Enterable: {enterable.Name}" : $"Shop: {Path.GetFileNameWithoutExtension(lot.Art)} ({x:0.#},{baseY})";
                 float height = PlaceBuilding(name, lot.Art, centre, baseY, lot.Flip, frontScale);
+                _windows.Add(centre);
                 runShortestFront = Mathf.Min(runShortestFront, height);
 
                 if (lot.Kind == LotKind.Enterable)
@@ -821,6 +836,76 @@ namespace Spy.EditorTools
                 PlaceProp("washing-line", new Vector2(x + width / 2f, y), width + 1f, solid: false, order: OverheadOrder);
         }
 
+        // ---------------- Pedestrian routes ----------------
+
+        /// <summary>
+        /// The pavement ring round a block (2 tiles wide, buildings start inside it): corners, the middle of each side,
+        /// and a window-shopping point in front of every shopfront on the south side. The plaza and park also get
+        /// hangout points inside, joined to the ring by paths that avoid the fountain and trees.
+        /// </summary>
+        static void AddBlockRoutes(int x0, int y0, int bx, int by)
+        {
+            var g = _routes;
+            float s = y0 + Pavement / 2f, n = y0 + BlockH - Pavement / 2f;
+            float w = x0 + Pavement / 2f, e = x0 + BlockW - Pavement / 2f;
+            float midX = x0 + BlockW / 2f, midY = y0 + BlockH / 2f;
+            int sw = g.AddNode(new Vector2(w, s)), se = g.AddNode(new Vector2(e, s));
+            int ne = g.AddNode(new Vector2(e, n)), nw = g.AddNode(new Vector2(w, n));
+            int wm = g.AddNode(new Vector2(w, midY)), em = g.AddNode(new Vector2(e, midY)), nm = g.AddNode(new Vector2(midX, n));
+
+            void Chain(params int[] ids) { for (int i = 1; i < ids.Length; i++) g.Connect(ids[i - 1], ids[i]); }
+
+            // South side: shop windows (or just the middle for open blocks).
+            var south = new List<int> { sw };
+            var xs = _windows.Count > 0 ? _windows.OrderBy(x => x).ToList() : new List<float> { midX };
+            foreach (var x in xs) south.Add(g.AddNode(new Vector2(x, s), _windows.Count > 0 ? WaypointGraph.Spot.Window : WaypointGraph.Spot.Path));
+            south.Add(se);
+            Chain(south.ToArray());
+            Chain(se, em, ne, nm, nw, wm, sw);
+
+            if ((bx, by) == (1, 1))
+            {
+                // Plaza: four hangouts round the fountain, in a diamond.
+                float cx = x0 + BlockW / 2f, cy = y0 + BlockH / 2f;
+                int hw = g.AddNode(new Vector2(cx - 4f, cy), WaypointGraph.Spot.Hangout);
+                int he = g.AddNode(new Vector2(cx + 4f, cy), WaypointGraph.Spot.Hangout);
+                int hn = g.AddNode(new Vector2(cx, cy + 4f), WaypointGraph.Spot.Hangout);
+                int hs = g.AddNode(new Vector2(cx, cy - 4f), WaypointGraph.Spot.Hangout);
+                Chain(hw, hn, he, hs, hw);
+                g.Connect(hw, wm); g.Connect(he, em); g.Connect(hn, nm); g.Connect(hs, south[1]);
+            }
+            else if ((bx, by) == (2, 1))
+            {
+                // Park: a lawn path clear of the trees (at 6,5 15,11 24,5 9,15 27,14), plus a bench by the north edge.
+                int a = g.AddNode(new Vector2(x0 + 12.5f, y0 + 8.5f), WaypointGraph.Spot.Hangout);
+                int b = g.AddNode(new Vector2(x0 + 21.5f, y0 + 8.5f), WaypointGraph.Spot.Hangout);
+                int c = g.AddNode(new Vector2(midX, y0 + 16.5f), WaypointGraph.Spot.Hangout);
+                Chain(wm, a, b, em);
+                g.Connect(c, nm);
+            }
+            _blockCorners[(bx, by)] = (sw, se, ne, nw);
+        }
+
+        /// <summary>Crossings: each block's pavement corners join the facing corners of its neighbours across the road.</summary>
+        static void ConnectBlockRoutes()
+        {
+            foreach (var kv in _blockCorners)
+            {
+                var (bx, by) = kv.Key;
+                var c = kv.Value;
+                if (_blockCorners.TryGetValue((bx + 1, by), out var right))
+                {
+                    _routes.Connect(c.se, right.sw);
+                    _routes.Connect(c.ne, right.nw);
+                }
+                if (_blockCorners.TryGetValue((bx, by + 1), out var up))
+                {
+                    _routes.Connect(c.nw, up.sw);
+                    _routes.Connect(c.ne, up.se);
+                }
+            }
+        }
+
         // ---------------- Hiding spots and drop points ----------------
 
         static string AlleyHint()
@@ -961,6 +1046,7 @@ namespace Spy.EditorTools
             {
                 int x0 = bx * pitchX + Road + OX, y0 = by * pitchY + Road + OY;
                 _blockX = bx; _blockY = by;
+                _windows.Clear();
                 switch ((bx, by))
                 {
                     case (1, 1): Plaza(x0, y0); break;
@@ -971,6 +1057,7 @@ namespace Spy.EditorTools
                     case (2, 2): BuildBlock(x0, y0, townhouse, ref interiorY); break;
                     default: BuildBlock(x0, y0, null, ref interiorY); break;
                 }
+                AddBlockRoutes(x0, y0, bx, by);
             }
 
             AddArea(Area.City, "City", new Rect(OX, OY, CityW, CityH));

@@ -189,7 +189,7 @@ namespace Spy.Missions
             if (TryGetComponent(out AreaMember area) && !area.IsVisibleLocally) return;
             if (!IsOwner && Spy.Player.PlayerIdentity.InTheDark(transform.position)) return;
 
-            var screen = cam.WorldToScreenPoint(transform.position + Vector3.up * 1.25f);
+            var screen = cam.WorldToScreenPoint(transform.position + Vector3.up * 1.85f);
             if (screen.z < 0) return;
             var s = DebugGui.ScaleFactor;
             DebugGui.Scale();

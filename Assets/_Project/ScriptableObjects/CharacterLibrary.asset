@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7af0a7885aa79784c8eca149f9c81f0c, type: 3}
+  m_Name: CharacterLibrary
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Appearance.CharacterLibrary
+  looks:
+  - name: cardigan
+    front: {fileID: 21300000, guid: 46425cfb3b8c2734896fa32f3f944168, type: 3}
+    side: {fileID: 21300000, guid: 3f7aed9906f45ec46a4ce8b188bfaf5d, type: 3}
+    back: {fileID: 21300000, guid: b26775fcfb326904c8642084d8a68fcd, type: 3}
+  - name: flatcap
+    front: {fileID: 21300000, guid: de527f55b9f0203458d967e183cea6bd, type: 3}
+    side: {fileID: 21300000, guid: 1f891166f865f37499459f2ede6d606e, type: 3}
+    back: {fileID: 21300000, guid: 6b10979ee438f0c43a7c55f40dbd84dc, type: 3}
+  - name: hoodie
+    front: {fileID: 21300000, guid: 9dcf07b16d3281244929024dff6727de, type: 3}
+    side: {fileID: 21300000, guid: 0f2e05ee22b44f94ebea3f118b448646, type: 3}
+    back: {fileID: 21300000, guid: e9dfcb101fcf88c40a424174d29a53cf, type: 3}
+  - name: jacket
+    front: {fileID: 21300000, guid: e6a0ea3e8e2435045a661100c674679d, type: 3}
+    side: {fileID: 21300000, guid: 97d6cccac00faf740a05251677b64601, type: 3}
+    back: {fileID: 21300000, guid: 58beea32389b14c4aa39f110ac4b1831, type: 3}
+  - name: jumper
+    front: {fileID: 21300000, guid: 49b9082fdca1bd54da763193c8a8cb34, type: 3}
+    side: {fileID: 21300000, guid: 388d0ccf9ea20b84d9bc5417f8945ea1, type: 3}
+    back: {fileID: 21300000, guid: b3448c0db7792f04288919b259221ab6, type: 3}
+  - name: raincoat
+    front: {fileID: 21300000, guid: 460e1560a392b764796a131839449fe3, type: 3}
+    side: {fileID: 21300000, guid: 346b9dc66b82679419dfcc84d0f00ecd, type: 3}
+    back: {fileID: 21300000, guid: 52bedbd31748ccf43b4aea281172fb42, type: 3}
+  - name: trenchcoat
+    front: {fileID: 21300000, guid: 0c198ee0f2e337046a950362f3873941, type: 3}
+    side: {fileID: 21300000, guid: 86c64700a087321408bc2d5677605c9b, type: 3}
+    back: {fileID: 21300000, guid: 07ae67cad9cc49744909c5d08fde53f8, type: 3}

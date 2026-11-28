@@ -24,7 +24,8 @@ Bootstrap signs in to Unity services, then shows the main menu.
 1. *Window → Multiplayer → Multiplayer Play Mode*, enable 1–3 virtual players.
 2. Press Play. In the main editor click **Host game**, then note the room code (top-left).
 3. In each virtual player window enter the code and click **Join**.
-4. Move with WASD / arrows / gamepad stick. Walk up to a brown building's door and press **E** (or click the prompt) to enter.
+4. Move with WASD / arrows / gamepad stick. You walk at pedestrian pace, so you blend in; hold **Shift** (gamepad: left
+   trigger or stick click) to run, which is much faster and makes you stand out. Walk up to a brown building's door and press **E** (or click the prompt) to enter.
 5. The host clicks **Start match** (top-left). Everyone gets a secret mission (top-right): four items to find, with a
    hint for each ("inside the Café", "an alley (north, far west)"), and the steps that use them.
 6. After the briefing the hunt starts. Stand by a dumpster, bin, counter, desk or display case and press **E** to
@@ -34,6 +35,20 @@ Bootstrap signs in to Unity services, then shows the main menu.
    rifle, wiring the bomb). Every mission ends with a getaway, usually at your drop point.
 8. First spy to complete their mission wins; when the 12-minute timer runs out, whoever is furthest through their
    mission wins. Results show for 15 seconds, then it's back to the lobby.
+
+Everyone is a chibi townsperson: the host deals each player one of seven looks (`Art/Characters`), the same pool
+NPCs will use, so clothes never give a spy away. Your own player has a ring in your colour at its feet, drawn only on
+your screen. Characters face the way they walk and bob along; searching or working makes them jiggle.
+
+![Townsfolk at the game's scale](docs/characters-scale.png)
+
+**Pedestrians:** 20 NPCs wander the city (`Npcs` in the Game scene sets the count). They're simulated on the host and
+use the same townsfolk looks, so a spy walking normally blends in. Each one picks a destination on the route graph
+(`NpcRoutes`: the pavement ring round every block, crossings between blocks, paths through the plaza and park), walks
+the A* route at its own pace and in its own lane, keeps a little space from others, and stops for a moment, longer at
+shop windows, longest in the plaza and park. They have no colliders, so they never block players, and clients only
+receive the ones in their own area. Select `NpcRoutes` in the scene to see the graph (cyan paths, yellow windows, green
+hangouts).
 
 Players start in the central plaza. The **Café**, **Office** and **Museum** (the brown buildings) can be entered.
 Players inside a building only see others in the same building, and vice versa.
@@ -182,6 +197,8 @@ is needed before it's made.
 | Mission dealing and copy counts (pure, unit tested) | `Scripts/Missions/MissionGenerator.cs` |
 | Per-player private channel + "searching / up to something" tell | `Scripts/Missions/PlayerMission.cs` |
 | Use key: your next step, nearest hiding spot or door | `Scripts/Player/PlayerInteract.cs` |
+| Townsfolk looks, facing, walk bob, your own ring | `Scripts/Appearance/CharacterLibrary.cs`, `CharacterAppearance.cs`; art in `Art/Characters` (see its `SOURCES.md`) |
+| Pedestrians: route graph + A*, behaviour, spawner (host only) | `Scripts/NPC/WaypointGraph.cs`, `NpcAgent.cs`, `NpcSpawner.cs`, `Prefabs/Npc.prefab` |
 | Hiding spots, drop points | `Scripts/Items/HidingSpot.cs`, `Scripts/Missions/DropPoint.cs` |
 | Prototype menus / HUD (IMGUI, replaced in the art pass) | `Scripts/UI/` |
 

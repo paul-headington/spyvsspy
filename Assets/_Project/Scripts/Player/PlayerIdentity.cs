@@ -9,7 +9,8 @@ namespace Spy.Player
 {
     /// <summary>
     /// Synced name and colour. The host owns both values: clients request a name,
-    /// the host sanitises it and assigns a colour no one else is using.
+    /// the host sanitises it and assigns a colour no one else is using. The colour is only used where it can't give a
+    /// spy away (your own ring, menus): everyone in town looks like a townsperson (see CharacterAppearance).
     /// </summary>
     public class PlayerIdentity : NetworkBehaviour
     {
@@ -18,21 +19,11 @@ namespace Spy.Player
         public readonly NetworkVariable<FixedString32Bytes> DisplayName = new();
         public readonly NetworkVariable<byte> ColorIndex = new();
 
-        [SerializeField] SpriteRenderer body;
-
         public Color Color => PlayerPalette.Get(ColorIndex.Value);
-
-        void Awake()
-        {
-            if (body != null) body.sprite = PlaceholderSprites.Circle;
-        }
 
         public override void OnNetworkSpawn()
         {
             All.Add(this);
-            ColorIndex.OnValueChanged += OnColorChanged;
-            ApplyColor();
-
             if (IsServer) ColorIndex.Value = (byte)FirstFreeColor();
             if (IsOwner) SubmitNameServerRpc(LocalProfile.Name);
         }
@@ -40,7 +31,6 @@ namespace Spy.Player
         public override void OnNetworkDespawn()
         {
             All.Remove(this);
-            ColorIndex.OnValueChanged -= OnColorChanged;
         }
 
         [Rpc(SendTo.Server)]
@@ -64,13 +54,6 @@ namespace Spy.Player
             return (int)(OwnerClientId % (ulong)PlayerPalette.Count);
         }
 
-        void OnColorChanged(byte _, byte __) => ApplyColor();
-
-        void ApplyColor()
-        {
-            if (body != null) body.color = Color;
-        }
-
         /// <summary>During a blackout you only make out people within your own pool of light.</summary>
         public static bool InTheDark(Vector3 position)
         {
@@ -87,7 +70,7 @@ namespace Spy.Player
             if (TryGetComponent(out Spy.Networking.AreaMember area) && !area.IsVisibleLocally) return;
             if (!IsOwner && InTheDark(transform.position)) return;
 
-            var screen = cam.WorldToScreenPoint(transform.position + Vector3.up * 0.75f);
+            var screen = cam.WorldToScreenPoint(transform.position + Vector3.up * 1.5f);
             if (screen.z < 0) return;
 
             var s = DebugGui.ScaleFactor;
