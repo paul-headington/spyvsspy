@@ -6,13 +6,14 @@ using Spy.Networking;
 using Spy.Player;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Spy.UI
 {
     /// <summary>
     /// Prototype in-game HUD (IMGUI until the UI pass): room info, match phase and timer, your secret mission (steps,
     /// items and hints), a marker over your next step's place, the Use prompt, progress bar, messages, world events
-    /// (the VIP, the blackout's darkness), briefing and results.
+    /// (the VIP, the blackout's darkness), briefing and results, and the city map (M).
     /// </summary>
     public class GameHud : MonoBehaviour
     {
@@ -20,6 +21,36 @@ namespace Spy.UI
         static GUIStyle Centre => _centre ??= new GUIStyle(DebugGui.Rich) { alignment = TextAnchor.MiddleCenter };
         static GUIStyle Big => _big ??= new GUIStyle(Centre) { fontSize = 26 };
         static Texture2D _darkness;
+
+        InputAction _map, _close;
+
+        void OnEnable()
+        {
+            _map = new InputAction("Map", InputActionType.Button);
+            _map.AddBinding("<Keyboard>/m");
+            _map.AddBinding("<Gamepad>/select");
+            _map.Enable();
+            _close = new InputAction("Close", InputActionType.Button, "<Keyboard>/escape");
+            _close.AddBinding("<Gamepad>/buttonEast");
+            _close.Enable();
+        }
+
+        void OnDisable()
+        {
+            _map?.Dispose();
+            _close?.Dispose();
+            CityMap.IsOpen = false;
+        }
+
+        void Update()
+        {
+            var nm = NetworkManager.Singleton;
+            bool inGame = nm != null && nm.IsListening && PlayerTravel.Local != null;
+            if (!inGame) { CityMap.IsOpen = false; return; }
+            if (!Application.isFocused) return;
+            if (_map.WasPressedThisFrame()) CityMap.Toggle();
+            else if (CityMap.IsOpen && _close.WasPressedThisFrame()) CityMap.IsOpen = false;
+        }
 
         void OnGUI()
         {
@@ -46,7 +77,8 @@ namespace Spy.UI
             }
             DrawPrompt();
 
-            GUI.Label(new Rect(10, DebugGui.Height - 30, 820, 24), "Move: WASD / arrows / stick    Run: Shift (stands out)    Use: E (doors, search, mission steps)");
+            GUI.Label(new Rect(10, DebugGui.Height - 30, 900, 24), "Move: WASD / arrows / stick    Run: Shift (stands out)    Use: E (doors, search, mission steps)    Map: M");
+            if (CityMap.IsOpen) CityMap.Draw(mission);
         }
 
         static void DrawRoomBox(SessionManager sm, NetworkManager nm, PlayerMission mission, MatchManager match)

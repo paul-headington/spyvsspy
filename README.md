@@ -36,6 +36,11 @@ Bootstrap signs in to Unity services, then shows the main menu.
 8. First spy to complete their mission wins; when the 12-minute timer runs out, whoever is furthest through their
    mission wins. Results show for 15 seconds, then it's back to the lobby.
 
+Press **M** (gamepad: Select) at any time to open the **city map**, and M or Esc to close it. It's a fresh picture of
+the city with no people on it, marked with you (blue), your next step (red), and a yellow pin for each item you still
+need at the place its hint names. The hint only names a building or an alley, so the pin does too, never the exact
+spot. Anything inside a building is pinned at its street door, and the four enterable buildings are labelled.
+
 Everyone is a chibi townsperson: the host deals each player one of seven looks (`Art/Characters`), the same pool
 NPCs will use, so clothes never give a spy away. Your own player has a ring in your colour at its feet, drawn only on
 your screen. Characters face the way they walk and bob along; searching or working makes them jiggle.
