@@ -47,7 +47,7 @@ namespace Spy.Networking
             if (!nm.ConnectedClients.TryGetValue(clientId, out var client) || client.PlayerObject != null)
                 return;
 
-            var pos = GreyboxMap.Instance != null ? GreyboxMap.Instance.GetSpawnPoint(_spawnCount++) : Vector2.zero;
+            var pos = PlayerSpawnPoint.Get(_spawnCount++);
             var player = Instantiate(playerPrefab, pos, Quaternion.identity);
             player.SpawnAsPlayerObject(clientId, destroyWithScene: true);
             Debug.Log($"[Spawner] Spawned player for client {clientId}");

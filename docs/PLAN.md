@@ -82,7 +82,10 @@ Lobby ─► Briefing ─► Hunt ───────────────�
 - Possible later: a gadget that briefly marks nearby real spies, at a cost.
 
 ### The city
-- One handcrafted city map: streets, plazas, a park, docks. Roughly 4–6× the area of the M1 greybox.
+- One handcrafted city map: streets, plazas, a park, docks. Roughly 4–6× the area of the M1 greybox, or more.
+- **Open spacing:** building art will be taller than its footprint, so buildings sit in generous yards (≥8 clear tiles
+  behind, ≥6 between neighbours, 6-tile roads). In the art pass, add Y-sorting plus a roof fade or player silhouette
+  when a player walks behind a tall object, so players are never hidden.
 - **8–12 enterable buildings** (shops, offices, a lab, a museum…), each with 1–4 interior rooms.
 - **Safehouses:** each spy's respawn point and trap-kit refill.
 - **Drop points:** fixed landmark locations, assigned to missions per match.

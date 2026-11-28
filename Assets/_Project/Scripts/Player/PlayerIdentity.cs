@@ -76,6 +76,7 @@ namespace Spy.Player
         {
             var cam = Camera.main;
             if (!IsSpawned || cam == null) return;
+            if (TryGetComponent(out Spy.Networking.AreaMember area) && !area.IsVisibleLocally) return;
 
             var screen = cam.WorldToScreenPoint(transform.position + Vector3.up * 0.75f);
             if (screen.z < 0) return;
