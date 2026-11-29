@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Lockpick
   color: {r: 0.6901961, g: 0.74509805, b: 0.77254903, a: 1}
+  icon: {fileID: 21300000, guid: da9cbc7c2d040bc48a38544cfc9f15c9, type: 3}

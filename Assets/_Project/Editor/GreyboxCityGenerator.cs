@@ -153,6 +153,7 @@ namespace Spy.EditorTools
             MissionContentBuilder.EnsureContent();
             CharacterContentBuilder.EnsureContent();
             var npcPrefab = NpcContentBuilder.EnsurePrefab();
+            GadgetContentBuilder.EnsureContent();
             LoadOrCreateTiles();
             CreateTrims();
             ConfigureYSorting();

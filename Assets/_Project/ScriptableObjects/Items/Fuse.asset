@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Fuse
   color: {r: 1, g: 0.7921569, b: 0.15686275, a: 1}
+  icon: {fileID: 21300000, guid: c970a1d3625d27242ba37c193729ad19, type: 3}

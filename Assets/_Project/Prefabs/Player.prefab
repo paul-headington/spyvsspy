@@ -21,6 +21,7 @@ GameObject:
   - component: {fileID: 6440614202565019273}
   - component: {fileID: 7571453092795909638}
   - component: {fileID: 6822268775545173698}
+  - component: {fileID: 969696129035977664}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -211,7 +212,8 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Spy.Runtime::Spy.Player.PlayerController
   ShowTopMostFoldoutHeaderGroup: 1
-  moveSpeed: 4.5
+  walkSpeed: 3
+  runSpeed: 5.5
 --- !u!114 &8160534711427399965
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -296,6 +298,19 @@ MonoBehaviour:
   library: {fileID: 11400000, guid: 55b57ad77a74a2045ac89917b0dc2f8a, type: 2}
   body: {fileID: 7296553054229493723}
   ownRing: {fileID: 9080263612842766170}
+--- !u!114 &969696129035977664
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1347279643271441978}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ede857bbd1d9cd94ba563841f8f49192, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Spy.Runtime::Spy.Gadgets.PlayerTraps
+  ShowTopMostFoldoutHeaderGroup: 1
 --- !u!1 &2399831879621074374
 GameObject:
   m_ObjectHideFlags: 0

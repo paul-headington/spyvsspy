@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Toolkit
   color: {r: 0.42745098, g: 0.29803923, b: 0.25490198, a: 1}
+  icon: {fileID: 21300000, guid: 7c958fe157a806d45b60d19b5e706953, type: 3}

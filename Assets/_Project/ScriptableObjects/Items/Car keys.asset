@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Car keys
   color: {r: 0.61960787, g: 0.61960787, b: 0.61960787, a: 1}
+  icon: {fileID: 21300000, guid: b1209f33657a35d4e9aa122bdaf4c6c2, type: 3}

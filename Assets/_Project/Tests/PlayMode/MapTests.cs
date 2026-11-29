@@ -69,6 +69,29 @@ namespace Spy.Tests
         }
 
         [UnityTest]
+        public IEnumerator RoomMenuTucksAwayWhenTheMatchStarts()
+        {
+            yield return StartHostInGame();
+            yield return WaitFor(() => Mission.Phase == MatchPhase.Lobby, "the lobby");
+            GameHud.RoomMenuOpen = false;
+            Assert.That(GameHud.RoomMenuMinimised(Mission), Is.False, "The room menu is open in the lobby");
+
+            yield return StartMatch("Safe Cracker");
+            Assert.That(GameHud.RoomMenuMinimised(Mission), Is.True, "The room menu shrinks to an icon in a match");
+            GameHud.RoomMenuOpen = true; // Tab, or clicking the icon
+            Assert.That(GameHud.RoomMenuMinimised(Mission), Is.False);
+            GameHud.RoomMenuOpen = false;
+        }
+
+        [Test]
+        public void BriefcaseArtLoads()
+        {
+            var art = MissionBriefcase.Art;
+            Assert.That(art, Is.Not.Null, "Resources/UI/Briefcase.png is missing");
+            Assert.That(art.width / (float)art.height, Is.EqualTo(MissionBriefcase.Aspect).Within(0.01f));
+        }
+
+        [UnityTest]
         public IEnumerator InsideABuildingYouShowAtItsDoor()
         {
             yield return StartHostInGame();

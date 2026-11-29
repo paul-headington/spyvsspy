@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Ink
   color: {r: 0.101960786, g: 0.13725491, b: 0.49411765, a: 1}
+  icon: {fileID: 21300000, guid: a4834229c1fae11489b25d0f53e4804d, type: 3}

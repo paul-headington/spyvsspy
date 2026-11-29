@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Fake plates
   color: {r: 1, g: 0.92156863, b: 0.23137255, a: 1}
+  icon: {fileID: 21300000, guid: 1a628e3f8db13324b94935a9045a19ec, type: 3}

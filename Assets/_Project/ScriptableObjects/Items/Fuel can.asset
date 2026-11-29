@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Fuel can
   color: {r: 0.827451, g: 0.18431373, b: 0.18431373, a: 1}
+  icon: {fileID: 21300000, guid: 748510af60f3fec4896c696f3ac9d427, type: 3}

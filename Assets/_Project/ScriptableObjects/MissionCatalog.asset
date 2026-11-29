@@ -47,3 +47,18 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 3675191c5f0d9464e804868cbb7a8960, type: 2}
   - {fileID: 11400000, guid: c92ebb84cc3670d44bb6da2edf09f9b5, type: 2}
   - {fileID: 11400000, guid: 855ff4d6b44359c40abe4f7083f13808, type: 2}
+  madeThings:
+  - name: Bomb
+    icon: {fileID: 21300000, guid: 935625d5666fd134c9af1aadbdda9a32, type: 3}
+  - name: Diamond
+    icon: {fileID: 21300000, guid: 23b3cd075cb654047a1ffae724b3ca00, type: 3}
+  - name: Getaway car
+    icon: {fileID: 21300000, guid: 52e27109bac30bd488b805637edebdad, type: 3}
+  - name: Ledger
+    icon: {fileID: 21300000, guid: 1b26c73cb624c9f4cb4425a05679353d, type: 3}
+  - name: Sniper rifle
+    icon: {fileID: 21300000, guid: 7c424fd8c547c404aa402417c3923989, type: 3}
+  - name: Forged file
+    icon: {fileID: 21300000, guid: 44977d6f64bc75042b3f351dd1c26229, type: 3}
+  - name: Real file
+    icon: {fileID: 21300000, guid: 6f4a5ee1bc44d164ab001b80a0f8ce5d, type: 3}

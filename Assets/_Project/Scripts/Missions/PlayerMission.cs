@@ -1,5 +1,6 @@
 using System;
 using Spy.Core;
+using Spy.MiniGames;
 using Spy.Networking;
 using Spy.UI;
 using Unity.Netcode;
@@ -55,6 +56,11 @@ namespace Spy.Missions
         public string Message { get; private set; }
         float _messageUntil;
 
+        /// <summary>Why your last mission failed, while the new orders are on screen (null otherwise).</summary>
+        public string NewOrdersReason => Time.unscaledTime < _newOrdersUntil ? _newOrdersReason : null;
+        string _newOrdersReason;
+        float _newOrdersUntil;
+
         public string WinnerName { get; private set; }
         public bool YouWon { get; private set; }
         public string ResultReason { get; private set; }
@@ -100,6 +106,19 @@ namespace Spy.Missions
             if (IsOwner && IsBusy) CancelRpc();
         }
 
+        /// <summary>Owner: tell the host you've finished the mini-game for your current action.</summary>
+        public void RequestFinishGame()
+        {
+            if (IsOwner && IsBusy) GameDoneRpc();
+        }
+
+        [Rpc(SendTo.Server)]
+        void GameDoneRpc(RpcParams p = default)
+        {
+            if (p.Receive.SenderClientId != OwnerClientId || MatchManager.Instance == null) return;
+            MatchManager.Instance.ServerGameDone(this);
+        }
+
         [Rpc(SendTo.Server)]
         void StartSearchRpc(int spotId, RpcParams p = default)
         {
@@ -137,6 +156,7 @@ namespace Spy.Missions
                 Made = Hints = Array.Empty<string>();
                 WinnerName = ResultReason = null;
                 YouWon = false;
+                _newOrdersUntil = 0;
             }
         }
 
@@ -154,13 +174,34 @@ namespace Spy.Missions
             Hints = string.IsNullOrEmpty(hints) ? new string[MissionItems.Length] : hints.Split('\n');
         }
 
+        /// <summary>What you're busy doing, for the progress bar ("Searching", "Setting the tripwire").</summary>
+        public string BusyLabel { get; private set; } = "";
+
+        /// <summary>The mini-game for the current action (<see cref="MiniGameKind.None"/>: just a progress bar).</summary>
+        public MiniGameKind BusyGame { get; private set; }
+        public int BusySeed { get; private set; }
+        public int BusySize { get; private set; }
+
         [Rpc(SendTo.Owner)]
-        internal void BusyRpc(Activity what, int spotId, double startedAt, double endsAt)
+        internal void BusyRpc(Activity what, int spotId, double startedAt, double endsAt, string label, MiniGameKind game,
+            int seed, int size)
         {
+            BusyLabel = label ?? "";
+            BusyGame = what == Missions.Activity.None ? MiniGameKind.None : game;
+            BusySeed = seed;
+            BusySize = size;
             Busy = what;
             BusySpot = spotId;
             BusyStartedAt = startedAt;
             BusyEndsAt = endsAt;
+        }
+
+        /// <summary>Your mission failed and you have a new one (it arrives with the next state update).</summary>
+        [Rpc(SendTo.Owner)]
+        internal void NewOrdersRpc(string why)
+        {
+            _newOrdersReason = why;
+            _newOrdersUntil = Time.unscaledTime + 9f;
         }
 
         [Rpc(SendTo.Owner)]
@@ -171,7 +212,8 @@ namespace Spy.Missions
         }
 
         [Rpc(SendTo.Owner)]
-        internal void WorldRpc(WorldFlags flags, double nextVipChange) => WorldState.SetLocal(flags, nextVipChange);
+        internal void WorldRpc(WorldFlags flags, double nextVipChange, double blackoutEndsAt) =>
+            WorldState.SetLocal(flags, nextVipChange, blackoutEndsAt);
 
         [Rpc(SendTo.Owner)]
         internal void ResultsRpc(string winner, bool youWon, string reason)

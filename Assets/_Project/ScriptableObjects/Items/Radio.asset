@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Radio
   color: {r: 0.18039216, g: 0.49019608, b: 0.19607843, a: 1}
+  icon: {fileID: 21300000, guid: 15a7514bae398ff479e163cc313b64b3, type: 3}

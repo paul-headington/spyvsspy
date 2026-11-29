@@ -119,6 +119,7 @@ namespace Spy.Player
             if (door == null || door.Target == null) { error = "No such door."; return false; }
             if (door.AreaId != _area.CurrentArea) { error = "That door isn't here."; return false; }
             if (door.IsLockedOnServer) { error = "Locked."; return false; }
+            if (TryGetComponent(out Gadgets.PlayerTraps traps) && Gadgets.Gadgets.BlocksActions(traps.ActiveEffect)) { error = "Not right now!"; return false; }
             if (Vector2.Distance(transform.position, door.Position) > Door.UseRange + 0.5f) { error = "Too far from the door."; return false; }
             if (now < _serverNextUse) { error = "Too soon."; return false; }
 
@@ -128,6 +129,13 @@ namespace Spy.Player
             ArriveRpc(destination.ArrivalPoint);
             Debug.Log($"[Travel] Client {OwnerClientId} → {Area.NameOf(destination.AreaId)}");
             return true;
+        }
+
+        /// <summary>Host: move this player somewhere else entirely (e.g. back to their safehouse after a trap).</summary>
+        internal void ServerTeleport(int areaId, Vector2 position)
+        {
+            if (_area.CurrentArea != areaId) _area.ServerChangeArea(areaId);
+            ArriveRpc(position);
         }
     }
 }

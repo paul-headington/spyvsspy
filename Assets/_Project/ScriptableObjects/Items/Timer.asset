@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Timer
   color: {r: 0.5647059, g: 0.6431373, b: 0.68235296, a: 1}
+  icon: {fileID: 21300000, guid: 135ccb356fc56cf4f94e63c1910a3696, type: 3}

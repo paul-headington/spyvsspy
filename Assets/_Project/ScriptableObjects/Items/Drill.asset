@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Drill
   color: {r: 0.99215686, g: 0.84705883, b: 0.20784314, a: 1}
+  icon: {fileID: 21300000, guid: 11964368fe9d5c241b42f5f271319be7, type: 3}

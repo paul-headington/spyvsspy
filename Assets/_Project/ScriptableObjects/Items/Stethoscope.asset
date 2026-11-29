@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Stethoscope
   color: {r: 0.14901961, g: 0.6509804, b: 0.6039216, a: 1}
+  icon: {fileID: 21300000, guid: c4e19c8988c534f418328fed303aca5c, type: 3}

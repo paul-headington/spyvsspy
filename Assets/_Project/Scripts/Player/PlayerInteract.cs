@@ -1,5 +1,6 @@
 using System.Linq;
 using Spy.Core;
+using Spy.Gadgets;
 using Spy.Items;
 using Spy.Map;
 using Spy.Missions;
@@ -14,12 +15,15 @@ namespace Spy.Player
     /// The owner's Use key [E]: acts on the best thing within reach. In order: your next mission step when you're at
     /// its place (or anywhere, for a step that can be done anywhere, when nothing else is near), then the nearest
     /// hiding spot or door. Walking away from a search or a step cancels it.
+    ///
+    /// Gadgets add: struggling out of a net (mash Use), opening a dropped parcel, packing up one of your own traps, and
+    /// disarming a spotted trap with a defusing kit. A trap that's stunned you blocks everything else.
     /// </summary>
     public class PlayerInteract : NetworkBehaviour
     {
         public static PlayerInteract Local { get; private set; }
 
-        public enum Kind { None, Door, Search, Step }
+        public enum Kind { None, Door, Search, Step, Struggle, Bag, Disarm }
 
         public Kind Target { get; private set; }
         public string Prompt { get; private set; }
@@ -32,6 +36,9 @@ namespace Spy.Player
         AreaMember _area;
         InputAction _use;
         HidingSpot _spot;
+        PlayerTraps _traps;
+        LootBag _bag;
+        int _trapId = -1;
         Vector2 _busyFrom;
         bool _wasBusy;
 
@@ -40,6 +47,7 @@ namespace Spy.Player
             _travel = GetComponent<PlayerTravel>();
             _mission = GetComponent<PlayerMission>();
             _area = GetComponent<AreaMember>();
+            _traps = GetComponent<PlayerTraps>();
         }
 
         public override void OnNetworkSpawn()
@@ -88,6 +96,10 @@ namespace Spy.Player
             }
 
             bool hunting = _mission != null && _mission.Phase == MatchPhase.Hunt && _mission.HasMission;
+            var effect = _traps != null ? _traps.ActiveEffect : TrapEffect.None;
+            if (effect == TrapEffect.Netted) { Set(Kind.Struggle, "Struggle free (mash)"); return; }
+            if (Gadgets.Gadgets.BlocksActions(effect)) { Set(Kind.None, null); return; }
+
             var step = hunting ? CurrentStep(_mission) : null;
             bool stepHere = false, stepAnywhere = false;
             if (step != null && Ready(step))
@@ -103,7 +115,12 @@ namespace Spy.Player
             float dDoor = door != null ? Vector2.Distance(pos, door.Position) : float.MaxValue;
             float dSpot = _spot != null ? Vector2.Distance(pos, _spot.Position) : float.MaxValue;
 
+            _bag = hunting ? LootBag.Nearest(pos, area, Gadgets.Gadgets.BagRange) : null;
+            string disarm = hunting ? DisarmTarget(pos, area) : null;
+
             if (stepHere) Set(Kind.Step, StepPrompt(step));
+            else if (_bag != null) Set(Kind.Bag, "Open the dropped parcel");
+            else if (disarm != null) Set(Kind.Disarm, disarm);
             else if (_spot != null && dSpot <= dDoor) Set(Kind.Search, $"Search {_spot.Label}");
             else if (door != null) Set(Kind.Door, door.Prompt);
             else if (stepAnywhere) Set(Kind.Step, StepPrompt(step));
@@ -126,6 +143,21 @@ namespace Spy.Player
                 var drop = DropPoint.Get(_mission.DropPointId);
                 if (drop != null) { StepPosition = drop.Position; StepArea = drop.AreaId; }
             }
+        }
+
+        /// <summary>A trap within reach you can deal with: your own (to pack up), or a spotted one if you carry a defusing kit.</summary>
+        string DisarmTarget(Vector2 pos, int area)
+        {
+            _trapId = -1;
+            if (_traps == null) return null;
+            foreach (var t in _traps.VisibleTraps())
+            {
+                if (t.area != area || Vector2.Distance(pos, t.position) > Gadgets.Gadgets.DisarmRange) continue;
+                var info = Gadgets.Gadgets.Info(t.kind);
+                if (t.mine && _traps.Gadget == GadgetKind.None) { _trapId = t.id; return $"Pack up your {info.TrapName}"; }
+                if (!t.mine && _traps.Gadget == GadgetKind.DefusingKit) { _trapId = t.id; return $"Disarm the {info.TrapName}"; }
+            }
+            return null;
         }
 
         /// <summary>Whether you carry everything the step needs (the host re-checks).</summary>
@@ -159,6 +191,9 @@ namespace Spy.Player
                 case Kind.Door: _travel.TryUseDoor(); break;
                 case Kind.Search: if (_spot != null) _mission.RequestSearch(_spot.Id); break;
                 case Kind.Step: _mission.RequestStep(); break;
+                case Kind.Struggle: _traps.Struggle(); break;
+                case Kind.Bag: if (_bag != null && !_mission.IsBusy) _traps.RequestPickUpBag(_bag.Id.Value); break;
+                case Kind.Disarm: if (_trapId >= 0 && !_mission.IsBusy) _traps.RequestDisarm(_trapId); break;
             }
         }
     }

@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Dynamite
   color: {r: 0.8980392, g: 0.22352941, b: 0.20784314, a: 1}
+  icon: {fileID: 21300000, guid: 8d04f6013948c2d418f6ab2efa3c7b8b, type: 3}

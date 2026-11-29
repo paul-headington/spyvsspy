@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Bugs
   color: {r: 0.2627451, g: 0.627451, b: 0.2784314, a: 1}
+  icon: {fileID: 21300000, guid: e1abf2f8a89c2b841a21702ad7ef20a7, type: 3}

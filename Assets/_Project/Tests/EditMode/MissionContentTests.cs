@@ -22,6 +22,17 @@ namespace Spy.Tests
         }
 
         [Test]
+        public void EveryItemAndMadeThingHasAnIcon()
+        {
+            foreach (var item in Catalog.items)
+                Assert.That(item.icon, Is.Not.Null, $"{item.displayName} has no icon in Art/Items");
+            var made = Missions.SelectMany(m => m.steps).Select(s => s.produces).Where(p => !string.IsNullOrEmpty(p)).Distinct().ToList();
+            Assert.That(made.Count, Is.EqualTo(7));
+            foreach (var thing in made)
+                Assert.That(Catalog.MadeIcon(thing), Is.Not.Null, $"{thing} has no icon in Art/Items");
+        }
+
+        [Test]
         public void EveryMissionHasExactlyFourDistinctItems()
         {
             foreach (var m in Missions)

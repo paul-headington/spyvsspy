@@ -1,4 +1,5 @@
 using Spy.Core;
+using Spy.Gadgets;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -24,11 +25,16 @@ namespace Spy.Player
         public bool IsRunning { get; private set; }
 
         Rigidbody2D _rb;
+        PlayerTraps _traps;
         InputAction _move, _run;
         Vector2 _input;
         bool _driven;
 
-        void Awake() => _rb = GetComponent<Rigidbody2D>();
+        void Awake()
+        {
+            _rb = GetComponent<Rigidbody2D>();
+            _traps = GetComponent<PlayerTraps>();
+        }
 
         public override void OnNetworkSpawn()
         {
@@ -86,6 +92,8 @@ namespace Spy.Player
             if (!IsOwner || _move == null || _driven) return;
             // Ignore keys while typing in a text field.
             bool focused = Application.isFocused;
+            // While a mini-game is open the movement keys play it instead.
+            if (Spy.MiniGames.MiniGameRunner.Active) focused = false;
             _input = focused ? Vector2.ClampMagnitude(_move.ReadValue<Vector2>(), 1f) : Vector2.zero;
             IsRunning = focused && _run.IsPressed() && _input.sqrMagnitude > 0.01f;
         }
@@ -93,7 +101,30 @@ namespace Spy.Player
         void FixedUpdate()
         {
             if (!IsOwner || !IsSpawned) return;
-            _rb.linearVelocity = _input.normalized * SpeedFor(_input.magnitude, IsRunning);
+            var effect = _traps != null ? _traps.ActiveEffect : TrapEffect.None;
+            bool running = IsRunning && !Gadgets.Gadgets.BlocksRunning(effect);
+            var wanted = _input.normalized * SpeedFor(_input.magnitude, running) * Gadgets.Gadgets.SpeedMultiplier(effect);
+
+            switch (effect)
+            {
+                case TrapEffect.Slipped:
+                    // Skid along the way you were going, then sit there dazed.
+                    bool skidding = Time.time - _traps.EffectStartedAt < Gadgets.Gadgets.SlideSeconds;
+                    _rb.linearVelocity = skidding ? _traps.SlideDirection * Gadgets.Gadgets.SlideSpeed : Vector2.zero;
+                    return;
+                case TrapEffect.Oiled:
+                    // Like ice: you only slowly change direction and keep sliding when you let go.
+                    _rb.linearVelocity = Vector2.Lerp(_rb.linearVelocity, wanted, Time.fixedDeltaTime * 1.5f);
+                    return;
+                case TrapEffect.Panicked:
+                    // Hopping about: your steps go every which way.
+                    float t = Time.time * 9f;
+                    _rb.linearVelocity = wanted + new Vector2(Mathf.Sin(t * 1.3f), Mathf.Cos(t)) * 1.6f;
+                    return;
+                default:
+                    _rb.linearVelocity = wanted;
+                    return;
+            }
         }
     }
 }

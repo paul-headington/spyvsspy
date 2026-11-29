@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Spy.Core;
 using Spy.Items;
+using Spy.MiniGames;
 using Spy.Networking;
 using Spy.Player;
 using Unity.Netcode;
@@ -17,7 +18,7 @@ namespace Spy.Missions
     /// blackout, the Townhouse lock) and decides the winner. Everything here exists only on the host; players hear
     /// about their own share through <see cref="PlayerMission"/>'s owner-only RPCs.
     /// </summary>
-    public class MatchManager : MonoBehaviour
+    public partial class MatchManager : MonoBehaviour
     {
         public static MatchManager Instance { get; private set; }
 
@@ -28,6 +29,10 @@ namespace Spy.Missions
         [SerializeField] float resultsSeconds = 15f;
         [Header("Actions")]
         [SerializeField] float searchSeconds = 2f;
+        [Tooltip("Searches and mission steps are mini-games (off: plain timed actions).")]
+        [SerializeField] bool miniGames = true;
+        [Tooltip("A mini-game left unfinished this long is abandoned.")]
+        [SerializeField] float gameTimeoutSeconds = 90f;
         [Tooltip("Delay before a fresh copy of a contested item turns up after one is used.")]
         [SerializeField] float respawnSeconds = 20f;
         [Header("World events")]
@@ -46,10 +51,13 @@ namespace Spy.Missions
 
         // Tuning hooks (tests shorten everything).
         public float SearchSeconds { get => searchSeconds; set => searchSeconds = value; }
+        public bool MiniGames { get => miniGames; set => miniGames = value; }
+        public float GameTimeoutSeconds { get => gameTimeoutSeconds; set => gameTimeoutSeconds = value; }
         public float BriefingSeconds { get => briefingSeconds; set => briefingSeconds = value; }
         public float RespawnSeconds { get => respawnSeconds; set => respawnSeconds = value; }
         /// <summary>Multiplies every step's duration and the bomb fuse.</summary>
         public float ActionTimeScale { get; set; } = 1f;
+        public float BlackoutSeconds { get => blackoutSeconds; set => blackoutSeconds = value; }
         public void SetVipTimetable(float firstAt, float every, float stays) { vipFirstAt = firstAt; vipEvery = every; vipStays = stays; }
         /// <summary>Seed for dealing and hiding (0 = random).</summary>
         public int Seed { get; set; }
@@ -67,17 +75,32 @@ namespace Spy.Missions
             public readonly List<int> Carried = new();
             public readonly HashSet<int> Used = new();
             public readonly List<string> Made = new();
+            public readonly HashSet<int> Failed = new();   // missions this spy has failed this match
             public Activity Busy;
+            public BusyTask Task;
             public int BusySpot = -1;
+            public int BusyTarget = -1;       // trap or bag id
+            public Vector2 BusyAt;            // where they stood
             public double BusyEndsAt;
+            public double BusyStartedAt;
+            public MiniGameKind Game;         // being played; finished when the client says so (not before EarliestDone)
+            public double EarliestDone;
+            // Gadgets and traps (MatchManager.Gadgets.cs)
+            public int Safehouse;
+            public Gadgets.GadgetKind Gadget;
+            public Gadgets.TrapEffect Effect;
+            public double EffectEndsAt;
+            public Vector2 CigarAt;
             public MissionStep Current => StepIndex < Steps.Count ? Steps[StepIndex] : null;
             public bool StillNeeds(int item) => Needs.Contains(item) && !Used.Contains(item);
         }
 
+        enum BusyTask { None, Search, Step, SetTrap, Disarm, PickUpBag }
+
         readonly Dictionary<ulong, SpyState> _spies = new();
         readonly Dictionary<int, int> _spotItems = new();               // hiding spot id → item index
         readonly List<(double at, int item)> _respawns = new();
-        double _huntStartedAt, _blackoutEndsAt, _bangAt;
+        double _huntStartedAt, _blackoutEndsAt, _bangAt, _nextMissionCheck;
         System.Random _rng = new();
 
         NetworkManager Net => NetworkManager.Singleton;
@@ -114,7 +137,7 @@ namespace Spy.Missions
         {
             // Late joiners watch the current match and play the next one.
             p.PhaseRpc(Phase, PhaseEndsAt);
-            p.WorldRpc(World, NextVipChange());
+            p.WorldRpc(World, NextVipChange(), BlackoutEnd(World));
             if (Phase != MatchPhase.Lobby) p.MessageRpc("A match is under way. You'll join the next one.");
         }
 
@@ -162,15 +185,18 @@ namespace Spy.Missions
                     Needs = missionItems[picks[i]],
                     Steps = catalog.Mission(picks[i]).steps,
                     DropPoint = drops[i % drops.Count],
+                    Safehouse = i,
                 };
             }
 
             foreach (var kv in MissionGenerator.CopiesNeeded(_spies.Values.Select(s => s.Needs)))
                 for (int c = 0; c < kv.Value; c++) Hide(kv.Key);
+            ResetGadgets();
+            for (int g = 0; g < GadgetsInPlay; g++) HideGadget(Gadgets.Gadgets.Random(_rng));
 
             SetPhase(MatchPhase.Briefing, briefingSeconds);
             SendStateToAll();
-            Debug.Log($"[Match] Started: {players.Count} spies, {_spotItems.Count} items hidden in {HidingSpot.All.Count} spots");
+            Debug.Log($"[Match] Started: {players.Count} spies, {_spotItems.Count} items and {_spotGadgets.Count} gadgets hidden in {HidingSpot.All.Count} spots");
             return true;
         }
 
@@ -200,12 +226,31 @@ namespace Spy.Missions
             if (Phase != MatchPhase.Hunt) return;
 
             UpdateWorldEvents();
+            UpdateGadgets();
+            if (Now >= _nextMissionCheck)
+            {
+                _nextMissionCheck = Now + 1.0;
+                CheckMissions();
+            }
 
             foreach (var spy in _spies.Values.ToList())
             {
                 if (Phase != MatchPhase.Hunt) break;           // a step just won the match
-                if (spy.Busy == Activity.None || Now < spy.BusyEndsAt) continue;
-                if (spy.Busy == Activity.Searching) FinishSearch(spy); else FinishStep(spy);
+                if (spy.Busy == Activity.None) continue;
+                if (spy.Game != MiniGameKind.None)
+                {
+                    if (Now - spy.BusyStartedAt > gameTimeoutSeconds) ServerCancel(spy.Player, "You took too long and gave up.");
+                    continue;
+                }
+                if (Now < spy.BusyEndsAt) continue;
+                switch (spy.Task)
+                {
+                    case BusyTask.Search: FinishSearch(spy); break;
+                    case BusyTask.SetTrap: FinishSetTrap(spy); break;
+                    case BusyTask.Disarm: FinishDisarm(spy); break;
+                    case BusyTask.PickUpBag: FinishPickUpBag(spy); break;
+                    default: FinishStep(spy); break;
+                }
             }
 
             for (int i = _respawns.Count - 1; i >= 0; i--)
@@ -222,6 +267,7 @@ namespace Spy.Missions
         {
             if (!IsHost) return;
             foreach (var spy in _spies.Values) SetBusy(spy, Activity.None, -1, 0);
+            ResetGadgets();
             _spies.Clear();
             _spotItems.Clear();
             _respawns.Clear();
@@ -243,6 +289,7 @@ namespace Spy.Missions
         void EndMatch(SpyState winner, string reason)
         {
             foreach (var spy in _spies.Values) SetBusy(spy, Activity.None, -1, 0);
+            ClearEffects();
             SetPhase(MatchPhase.Results, resultsSeconds);
             string name = winner != null ? NameOf(winner.Player) : "Nobody";
             foreach (var p in FindPlayers()) p.ResultsRpc(name, winner != null && p == winner.Player, reason);
@@ -256,8 +303,10 @@ namespace Spy.Missions
             World = flags;
             WorldState.Server = flags;
             double next = NextVipChange();
-            foreach (var p in FindPlayers()) p.WorldRpc(flags, next);
+            foreach (var p in FindPlayers()) p.WorldRpc(flags, next, BlackoutEnd(flags));
         }
+
+        double BlackoutEnd(WorldFlags flags) => (flags & WorldFlags.Blackout) != 0 ? _blackoutEndsAt : 0;
 
         void Raise(WorldFlags flag, bool on)
         {
@@ -288,6 +337,7 @@ namespace Spy.Missions
             {
                 Raise(WorldFlags.Blackout, false);
                 Broadcast("The lights are back on.");
+                CheckMissions();   // anyone still waiting to slip away in the dark has missed their chance
             }
 
             if (_bangAt > 0 && Now >= _bangAt)
@@ -328,13 +378,37 @@ namespace Spy.Missions
             var spy = Spy(p);
             if (spy == null) { error = "You're not in this match."; return false; }
             if (spy.Busy != Activity.None) { error = "You're already busy."; return false; }
+            if (Gadgets.Gadgets.BlocksActions(spy.Effect)) { error = "Not right now!"; return false; }
             var spot = HidingSpot.Get(spotId);
             if (spot == null) { error = "Nothing to search there."; return false; }
             if (!InReach(p, spot.AreaId, spot.Position, HidingSpot.UseRange)) { error = "Too far away to search that."; return false; }
 
-            SetBusy(spy, Activity.Searching, spotId, Now + searchSeconds);
+            if (miniGames)
+                StartGame(spy, Activity.Searching, spotId, BusyTask.Search, $"Searching the {spot.Label}", MiniGame.ForSearch,
+                    MiniGame.SearchSize, searchSeconds * 0.5f);
+            else
+                SetBusy(spy, Activity.Searching, spotId, Now + searchSeconds, BusyTask.Search, "Searching");
             return true;
         }
+
+        /// <summary>Begin an action as a mini-game: busy until the client says it's done (but no sooner than <paramref name="minSeconds"/>).</summary>
+        void StartGame(SpyState spy, Activity what, int spotId, BusyTask task, string label, MiniGameKind game, int size, float minSeconds)
+        {
+            SetBusy(spy, what, spotId, 0, task, label, -1, game, _rng.Next(), size);
+            spy.EarliestDone = Now + minSeconds;
+        }
+
+        /// <summary>Host: the client finished its mini-game. The action completes now (or at its minimum time).</summary>
+        public void ServerGameDone(PlayerMission p)
+        {
+            var spy = Spy(p);
+            if (spy == null || spy.Busy == Activity.None || spy.Game == MiniGameKind.None) return;
+            spy.Game = MiniGameKind.None;
+            spy.BusyEndsAt = System.Math.Max(Now, spy.EarliestDone);
+        }
+
+        /// <summary>The mini-game the spy is playing for their current action (None if none). For tests.</summary>
+        public MiniGameKind GameOf(PlayerMission p) => Spy(p)?.Game ?? MiniGameKind.None;
 
         public void ServerCancel(PlayerMission p, string why)
         {
@@ -345,14 +419,20 @@ namespace Spy.Missions
             Debug.Log($"[Match] {NameOf(p)} stopped: {why}");
         }
 
-        void SetBusy(SpyState spy, Activity what, int spotId, double endsAt)
+        void SetBusy(SpyState spy, Activity what, int spotId, double endsAt, BusyTask task = BusyTask.None, string label = "",
+            int target = -1, MiniGameKind game = MiniGameKind.None, int seed = 0, int size = 0)
         {
             spy.Busy = what;
+            spy.Task = what == Activity.None ? BusyTask.None : task;
+            spy.Game = what == Activity.None ? MiniGameKind.None : game;
+            spy.BusyStartedAt = Now;
             spy.BusySpot = spotId;
+            spy.BusyTarget = target;
             spy.BusyEndsAt = endsAt;
             if (spy.Player == null || !spy.Player.IsSpawned) return;
+            spy.BusyAt = spy.Player.transform.position;
             spy.Player.PublicActivity.Value = what;
-            spy.Player.BusyRpc(what, spotId, what != Activity.None ? Now : 0, endsAt);
+            spy.Player.BusyRpc(what, spotId, what != Activity.None ? Now : 0, endsAt, label ?? "", spy.Game, seed, size);
         }
 
         void FinishSearch(SpyState spy)
@@ -367,6 +447,11 @@ namespace Spy.Missions
 
             int spotId = spy.BusySpot;
             SetBusy(spy, Activity.None, -1, 0);
+
+            // A rigged spot springs on whoever searches it (except whoever rigged it).
+            if (SpringSpotTrap(spy, spotId, spot)) return;
+            if (TakeGadgetFrom(spy, spotId, spot)) return;
+
             int item = ItemIn(spotId);
             if (item < 0) { p.MessageRpc($"Nothing in the {spot.Label}."); return; }
 
@@ -392,9 +477,15 @@ namespace Spy.Missions
             if (spy.Busy != Activity.None) { error = "You're already busy."; return false; }
             var step = spy.Current;
             if (step == null) { error = "Your mission is complete."; return false; }
+            if (Gadgets.Gadgets.BlocksActions(spy.Effect)) { error = "Not right now!"; return false; }
             if (!CanDoStep(spy, step, out error)) return false;
 
-            SetBusy(spy, Activity.Working, -1, Now + step.seconds * ActionTimeScale);
+            var game = miniGames ? MiniGame.ForStep(step) : MiniGameKind.None;
+            if (game != MiniGameKind.None)
+                StartGame(spy, Activity.Working, -1, BusyTask.Step, step.verb, game, MiniGame.SizeForStep(step),
+                    step.seconds * ActionTimeScale * 0.3f);
+            else
+                SetBusy(spy, Activity.Working, -1, Now + step.seconds * ActionTimeScale, BusyTask.Step, step.verb);
             return true;
         }
 
@@ -479,12 +570,138 @@ namespace Spy.Missions
             SendStateToAll();
         }
 
+        // ---------- Failed missions: new orders ----------
+
+        /// <summary>
+        /// Every second (and straight after a world event ends): can each spy still finish their mission? One that can't
+        /// has failed, and the spy gets new orders. A mission is lost when a step still to come needs
+        ///   - a world event that's over and can't happen again (the lights are back on and nobody has a "Cut the power"
+        ///     step left; the VIP's visits recur, so they never strand anyone), or
+        ///   - something made earlier that the spy no longer has and won't make again.
+        /// A missing item never fails a mission: if no copy is left anywhere (hidden, carried, in a dropped parcel or
+        /// about to respawn), a fresh one is hidden instead.
+        /// </summary>
+        void CheckMissions()
+        {
+            foreach (var spy in _spies.Values.ToList())
+            {
+                if (Phase != MatchPhase.Hunt) return;
+                string why = WhyImpossible(spy);
+                if (why != null) Reassign(spy, why);
+                else Resupply(spy);
+            }
+        }
+
+        /// <summary>Why the spy's mission can no longer be finished, or null if it still can.</summary>
+        string WhyImpossible(SpyState spy)
+        {
+            var made = new HashSet<string>(spy.Made);
+            for (int i = spy.StepIndex; i < spy.Steps.Count; i++)
+            {
+                var step = spy.Steps[i];
+                if (step.requires != WorldFlags.None && !CanStillHappen(step.requires)) return ChanceGone(step.requires);
+                if (!string.IsNullOrEmpty(step.needs))
+                {
+                    if (!made.Contains(step.needs)) return $"You no longer have the {step.needs}.";
+                    made.Remove(step.needs);
+                }
+                if (!string.IsNullOrEmpty(step.produces)) made.Add(step.produces);
+            }
+            return null;
+        }
+
+        /// <summary>Whether a world event is on now, or could still come about (it recurs, or a step still to do causes it).</summary>
+        bool CanStillHappen(WorldFlags flag) =>
+            WorldState.HasServer(flag) || flag == WorldFlags.VipPresent || (flag == WorldFlags.VaultBlown && _bangAt > 0) ||
+            _spies.Values.Any(s => s.Steps.Skip(s.StepIndex).Any(st => st.triggers == flag));
+
+        static string ChanceGone(WorldFlags flag) => flag switch
+        {
+            WorldFlags.Blackout => "The lights came back on before you got away.",
+            WorldFlags.VaultBlown => "The vault won't be opened now.",
+            WorldFlags.TownhouseOpen => "The Townhouse won't be opened now.",
+            _ => "Your chance has passed.",
+        };
+
+        /// <summary>Hide a fresh copy (after the usual delay) of any item the spy still needs that's gone from the game.</summary>
+        void Resupply(SpyState spy)
+        {
+            foreach (var item in spy.Needs)
+            {
+                if (!spy.StillNeeds(item) || spy.Carried.Contains(item)) continue;
+                bool somewhere = SpotsHolding(item).Any() || _respawns.Any(r => r.item == item) ||
+                                 _spies.Values.Any(s => s.Carried.Contains(item)) || _bags.Values.Any(b => b.Items.Contains(item));
+                if (somewhere) continue;
+                _respawns.Add((Now + respawnSeconds, item));
+                Debug.Log($"[Match] No {catalog.ItemName(item)} left anywhere; another turns up in {respawnSeconds:0}s");
+            }
+        }
+
+        /// <summary>Tests: take every hidden copy of an item out of the game (as if it had been lost).</summary>
+        public void ServerRemoveHidden(int item)
+        {
+            foreach (var spot in SpotsHolding(item).ToList()) _spotItems.Remove(spot);
+            _respawns.RemoveAll(r => r.item == item);
+        }
+
+        /// <summary>Host: fail a spy's mission and deal them a new one (tests, and any future way to fail).</summary>
+        public bool ServerFailMission(PlayerMission p, string why)
+        {
+            var spy = Spy(p);
+            if (spy == null || Phase != MatchPhase.Hunt) return false;
+            return Reassign(spy, why);
+        }
+
+        /// <summary>
+        /// New orders: a different mission, preferably one nobody else has and this spy hasn't failed. They start it from
+        /// the first step. Carried items the new mission uses are kept; the rest go back into hiding for others, along
+        /// with anything made for the old mission. Every item on the new list gets a copy hidden if none is out there.
+        /// </summary>
+        bool Reassign(SpyState spy, string why)
+        {
+            int failed = spy.Mission;
+            spy.Failed.Add(failed);
+            var others = new HashSet<int>(_spies.Values.Where(s => s != spy).Select(s => s.Mission));
+            var candidates = Enumerable.Range(0, catalog.missions.Length).Where(m => m != failed).ToList();
+            var pool = candidates.Where(m => !spy.Failed.Contains(m) && !others.Contains(m)).ToList();
+            if (pool.Count == 0) pool = candidates.Where(m => !spy.Failed.Contains(m)).ToList();
+            if (pool.Count == 0) pool = candidates;
+            if (pool.Count == 0) return false;   // a one-mission catalog
+            int next = pool[_rng.Next(pool.Count)];
+
+            SetBusy(spy, Activity.None, -1, 0);
+            spy.Mission = next;
+            spy.Needs = catalog.ItemsOf(next);
+            spy.Steps = catalog.Mission(next).steps;
+            spy.StepIndex = 0;
+            spy.Used.Clear();
+            spy.Made.Clear();
+            foreach (var item in spy.Carried.Where(i => !spy.Needs.Contains(i)).ToList())
+            {
+                spy.Carried.Remove(item);
+                Hide(item);
+            }
+            foreach (var item in spy.Needs.Where(i => !spy.Carried.Contains(i)))
+                if (!SpotsHolding(item).Any() && !_respawns.Any(r => r.item == item)) Hide(item);
+
+            var def = catalog.Mission(next);
+            var p = spy.Player;
+            if (p != null && p.IsSpawned)
+            {
+                p.NewOrdersRpc(why);
+                p.MessageRpc($"{why} Mission failed. New orders: {def.title}.");
+            }
+            SendStateToAll();
+            Debug.Log($"[Match] {NameOf(p)} failed {catalog.Mission(failed)?.title} ({why}); new orders: {def.title}");
+            return true;
+        }
+
         // ---------- Helpers ----------
 
         /// <summary>Hide a copy of an item in a random empty spot (preferring an area with no copy of it yet).</summary>
         void Hide(int item)
         {
-            var empty = HidingSpot.All.Where(s => !_spotItems.ContainsKey(s.Id)).ToList();
+            var empty = HidingSpot.All.Where(s => !_spotItems.ContainsKey(s.Id) && !_spotGadgets.ContainsKey(s.Id)).ToList();
             if (empty.Count == 0) { Debug.LogWarning("[Match] No empty hiding spot left"); return; }
             var usedAreas = new HashSet<int>(SpotsHolding(item).Select(id => HidingSpot.Get(id).AreaId));
             var fresh = empty.Where(s => !usedAreas.Contains(s.AreaId)).ToList();

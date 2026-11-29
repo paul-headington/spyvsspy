@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Spy.Core;
+using Spy.MiniGames;
 using UnityEngine;
 
 namespace Spy.Missions
@@ -32,7 +33,10 @@ namespace Spy.Missions
         public string needs = "";
         [Tooltip("What this step makes, carried until a later step needs it (e.g. \"Ledger\").")]
         public string produces = "";
+        [Tooltip("Roughly how long the step takes; also sets how big its mini-game is.")]
         public float seconds = 5f;
+        [Tooltip("The mini-game played for this step. Auto picks one from the verb (locks, safes, wiring, a steady hand…).")]
+        public MiniGameKind game = MiniGameKind.Auto;
         [Tooltip("Only possible while this is true in the world (e.g. the VIP is in the plaza).")]
         public WorldFlags requires = WorldFlags.None;
         [Tooltip("What this step does to the world when it completes.")]

@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Blank paper
   color: {r: 0.98039216, g: 0.98039216, b: 0.98039216, a: 1}
+  icon: {fileID: 21300000, guid: aa1170d7d51d2174d8019ce0c43b6583, type: 3}

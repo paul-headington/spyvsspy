@@ -27,16 +27,19 @@ namespace Spy.Core
         public static WorldFlags Local { get; private set; }
         /// <summary>Server time of the VIP's next arrival or departure (0 = none scheduled).</summary>
         public static double NextVipChange { get; private set; }
+        /// <summary>Server time the lights come back on during a blackout (0 = no blackout).</summary>
+        public static double BlackoutEndsAt { get; private set; }
 
         public static event Action Changed;
 
         public static bool HasLocal(WorldFlags flag) => flag != WorldFlags.None && (Local & flag) == flag;
         public static bool HasServer(WorldFlags flag) => flag != WorldFlags.None && (Server & flag) == flag;
 
-        public static void SetLocal(WorldFlags flags, double nextVipChange)
+        public static void SetLocal(WorldFlags flags, double nextVipChange, double blackoutEndsAt = 0)
         {
             Local = flags;
             NextVipChange = nextVipChange;
+            BlackoutEndsAt = (flags & WorldFlags.Blackout) != 0 ? blackoutEndsAt : 0;
             Changed?.Invoke();
         }
 

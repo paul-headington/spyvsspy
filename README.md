@@ -26,20 +26,60 @@ Bootstrap signs in to Unity services, then shows the main menu.
 3. In each virtual player window enter the code and click **Join**.
 4. Move with WASD / arrows / gamepad stick. You walk at pedestrian pace, so you blend in; hold **Shift** (gamepad: left
    trigger or stick click) to run, which is much faster and makes you stand out. Walk up to a brown building's door and press **E** (or click the prompt) to enter.
-5. The host clicks **Start match** (top-left). Everyone gets a secret mission (top-right): four items to find, with a
-   hint for each ("inside the Café", "an alley (north, far west)"), and the steps that use them.
+5. The host clicks **Start match** (top-left). The room menu then shrinks to a ☰ icon in the top-left; press **Tab**
+   (gamepad: Start) or click it to open it again. Everyone gets a secret mission: four items to find, with a hint for
+   each ("inside the Café", "an alley (north, far west)"), and the steps that use them. The full mission is in your
+   briefcase on the map page (**M**); the top-right just reminds you of the next step.
 6. After the briefing the hunt starts. Stand by a dumpster, bin, counter, desk or display case and press **E** to
-   search it (2 seconds; everyone nearby sees *searching…* over your head, and walking off cancels it).
+   search it: a **rummage** mini-game opens (lift whatever twitches with the arrows and **E**). Everyone nearby sees
+   *searching…* over your head the whole time.
 7. Once you carry what a step needs, go to its place (a red marker with the step's name appears over it) and press
-   **E**. Steps take a few seconds and others see you *up to something…*. Some can be done anywhere (assembling the
-   rifle, wiring the bomb). Every mission ends with a getaway, usually at your drop point.
+   **E**. Each step is a **mini-game** that suits it, and others see you *up to something…* while you play. Some can be
+   done anywhere (assembling the rifle, wiring the bomb). Every mission ends with a getaway, usually at your drop point.
+   If your mission can no longer be finished, it fails and you're given **new orders**: a different mission (one you
+   haven't failed, ideally one no rival has), from its first step, keeping anything you carry that it uses. The host
+   checks every second: a step still to come that needs a world event that's over for good (the lights came back on
+   before you got away in the dark; during a blackout the HUD counts down to the lights coming back, red for the
+   last 10 seconds), or something you made that you no longer have. A missing item never fails you:
+   if no copy is left anywhere, a fresh one is hidden.
 8. First spy to complete their mission wins; when the 12-minute timer runs out, whoever is furthest through their
    mission wins. Results show for 15 seconds, then it's back to the lobby.
+
+**Mini-games** replace the old progress bars for searches and mission steps. The arrows (or WASD, d-pad, stick) play
+the game instead of walking, **E** / Space / gamepad A acts, and **Esc** gives up. Mistakes never fail you; they cost a
+moment's fumble.
+
+| Game | Used for | How it plays |
+|---|---|---|
+| Rummage | Searching any hiding spot | A 3×3 heap of clutter: lift the things that twitch; lifting junk makes a clatter |
+| Lockpick | Pick the lock, Swap the files | A pick sweeps the keyway: press E as it crosses the green to set each pin |
+| Safe dial | Crack the safe | Turn the dial with ← →, listen as the tumblers get louder, stop on each number |
+| Wires | Wire up the bomb, Cut the power, the bugs, Splice in | Join each flashing wire to the terminal of the same colour |
+| Assemble | Assemble the rifle, Forge the file, Get the car ready | Fit each part by pressing the arrows in the order shown |
+| Steady hand | Take the shot, Lift the diamond, Plant the bomb | Your aim drifts: push against it to keep it on the mark |
+| Slip away | Every getaway | Step (E) in time as the ring closes: nice and casual, don't rush |
+
+Longer steps are bigger games (more pins, wires, numbers). A step can choose its game in its mission asset
+(`game`, default *Auto*, which picks from the verb).
+
+Your **inventory** sits in the bottom-right during a match: a slot for each item you carry and anything you've
+made (the ledger, the diamond), each with its icon (`Art/Items`, contact sheet in `docs/item-icons.png`), with empty
+**?** slots for items still to find. Items your next step uses are outlined
+in yellow, and a new find pops in.
+
+**Gadgets and traps:** searching can also turn up a gadget (one in play per spy). You carry one at a time, shown left
+of your items; press **G** (gamepad: X) to set it. There are twelve traps (tripwire, banana peel, net, wind-up mice,
+glue, oil, itching powder, stink bomb, jack-in-the-box, fake parcel, piano, exploding cigar) and three counters
+(magnifying glass, defusing kit, spare umbrella). Only you see your own traps, and they never get you. Walk into a rival's
+and you're stunned, slowed or comically "killed": you drop what you carry in a parcel anyone can open (**E**) and wake
+up at your safehouse. Netted? Mash **E**. Full list in `docs/PLAN.md`.
 
 Press **M** (gamepad: Select) at any time to open the **city map**, and M or Esc to close it. It's a fresh picture of
 the city with no people on it, marked with you (blue), your next step (red), and a yellow pin for each item you still
 need at the place its hint names. The hint only names a building or an alley, so the pin does too, never the exact
 spot. Anything inside a building is pinned at its street door, and the four enterable buildings are labelled.
+Beside the map is your open briefcase: the mission title and briefing on the paper clipped in the lid, and the items
+(with hints and what you've found) and the steps on the dossier in the base.
 
 Everyone is a chibi townsperson: the host deals each player one of seven looks (`Art/Characters`), the same pool
 NPCs will use, so clothes never give a spy away. Your own player has a ring in your colour at its feet, drawn only on
@@ -181,7 +221,11 @@ is needed before it's made.
   hears about their own share through owner-only RPCs on their own player (`PlayerMission`), so a modified client
   learns nothing about rivals or unsearched spots. Hints name the building or alley, never the exact spot.
 - **Tuning** (on the `Match` object): briefing 8 s, hunt 12 min, search 2 s, results 15 s, respawn delay 20 s, VIP
-  timetable, blackout length, bomb fuse. Step durations are on each mission's steps.
+  timetable, blackout length, bomb fuse, mini-games on/off and their 90 s give-up time. Step durations are on each
+  mission's steps.
+- **Mini-games** run on the playing client only (`Scripts/MiniGames/`). The host starts the action, sends the game and
+  a seed, and finishes it when the client says it's done, but never sooner than half the search time or 30% of the
+  step's time, and only if you're still in place with what you need.
 
 ### How it fits together
 
@@ -202,6 +246,7 @@ is needed before it's made.
 | Mission dealing and copy counts (pure, unit tested) | `Scripts/Missions/MissionGenerator.cs` |
 | Per-player private channel + "searching / up to something" tell | `Scripts/Missions/PlayerMission.cs` |
 | Use key: your next step, nearest hiding spot or door | `Scripts/Player/PlayerInteract.cs` |
+| Mini-games for searches and steps (pure logic + IMGUI panel) | `Scripts/MiniGames/MiniGame.cs`, `Games.cs`, `MiniGameRunner.cs` |
 | Townsfolk looks, facing, walk bob, your own ring | `Scripts/Appearance/CharacterLibrary.cs`, `CharacterAppearance.cs`; art in `Art/Characters` (see its `SOURCES.md`) |
 | Pedestrians: route graph + A*, behaviour, spawner (host only) | `Scripts/NPC/WaypointGraph.cs`, `NpcAgent.cs`, `NpcSpawner.cs`, `Prefabs/Npc.prefab` |
 | Hiding spots, drop points | `Scripts/Items/HidingSpot.cs`, `Scripts/Missions/DropPoint.cs` |

@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Rifle stock
   color: {r: 0.5529412, g: 0.43137255, b: 0.3882353, a: 1}
+  icon: {fileID: 21300000, guid: 5f38946cdae6f824fa70bcb0fde76004, type: 3}

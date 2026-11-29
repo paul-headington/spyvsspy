@@ -15,7 +15,7 @@ namespace Spy.UI
     /// The city map you open with M (or Select on a gamepad). It's a picture of the city with no people on it, marked
     /// with where you are, your next step's place, and the places your item hints point to. Hints only name a
     /// building or an alley, so the map marks that place, never the exact hiding spot. Anything inside a building is
-    /// marked at its street door.
+    /// marked at its street door. Your mission papers sit beside it in an open briefcase (<see cref="MissionBriefcase"/>).
     /// </summary>
     public static class CityMap
     {
@@ -26,6 +26,7 @@ namespace Spy.UI
             public MarkerKind kind;
             public Vector2 position;   // in the city
             public string label;
+            public Sprite icon;        // items: drawn on the pin
         }
 
         const int PixelsPerTile = 5;
@@ -89,6 +90,7 @@ namespace Spy.UI
                 {
                     kind = MarkerKind.Item, position = place.Value,
                     label = catalog != null ? catalog.ItemName(item) : "Item",
+                    icon = catalog != null ? catalog.ItemIcon(item) : null,
                 });
             }
             return markers;
@@ -189,14 +191,20 @@ namespace Spy.UI
             GUI.DrawTexture(new Rect(0, 0, W, H), Texture2D.whiteTexture);
             GUI.color = old;
 
-            // Fit the picture, keeping its shape, leaving room for the title and the key.
+            // Your briefcase on the right, with your mission papers in it.
+            float bh = Mathf.Min(H - 60, (W * 0.42f) / MissionBriefcase.Aspect), bw = bh * MissionBriefcase.Aspect;
+            var briefcase = new Rect(W - 16 - bw, (H - bh) / 2f, bw, bh);
+
+            // The map fills the rest, keeping its shape, leaving room for the title and the key.
             float aspect = PictureBounds.width / PictureBounds.height;
-            float maxW = W - 60, maxH = H - 130;
+            float left = 20, right = briefcase.x - 20;
+            float maxW = right - left, maxH = H - 130;
             float mw = Mathf.Min(maxW, maxH * aspect), mh = mw / aspect;
-            var map = new Rect((W - mw) / 2f, 50, mw, mh);
+            var map = new Rect(left + (maxW - mw) / 2f, 50 + (maxH - mh) / 2f, mw, mh);
+            MissionBriefcase.Draw(briefcase, m);
             GUI.Box(new Rect(map.x - 4, map.y - 4, map.width + 8, map.height + 8), GUIContent.none);
             GUI.DrawTexture(map, Picture, ScaleMode.StretchToFill);
-            GUI.Label(new Rect(0, 12, W, 30), "<b>City map</b>", Title);
+            GUI.Label(new Rect(map.x, map.y - 38, map.width, 30), "<b>City map</b>", Title);
 
             var markers = MarkersFor(m);
             // Buildings first (underneath), then items, the step, and you on top.
@@ -208,13 +216,16 @@ namespace Spy.UI
                     var p = ToScreen(group.Key, map);
                     string label = string.Join(", ", group.Select(g => g.label));
                     DrawPin(kind, p, label);
+                    if (kind == MarkerKind.Item) DrawIcons(p, group.Select(g => g.icon).ToList());
                 }
             }
 
-            string key = "<color=#5ad8ff>●</color> You    <color=#ff6b61>●</color> Next step    <color=#ffd54a>●</color> Hint for an item you still need" +
-                         "    (inside a building = at its door)";
-            GUI.Label(new Rect(0, map.yMax + 10, W, 22), key, Tag);
-            GUI.Label(new Rect(0, map.yMax + 32, W, 22), "M / Esc to close", Tag);
+            string key = "<color=#5ad8ff>●</color> You    <color=#ff6b61>●</color> Next step    <color=#ffd54a>●</color> Hint for an item you still need\n" +
+                         "Anything inside a building is marked at its door";
+            var under = new Rect(map.x, map.yMax + 10, map.width, 22);
+            var wrapped = new GUIStyle(Tag) { wordWrap = true };
+            GUI.Label(new Rect(under.x, under.y, under.width, 40), key, wrapped);
+            GUI.Label(new Rect(under.x, under.y + 40, under.width, 22), "M / Esc to close", Tag);
         }
 
         static Vector2 ToScreen(Vector2 world, Rect map)
@@ -232,8 +243,8 @@ namespace Spy.UI
                     Shadowed(new Rect(p.x - 60, p.y + 2, 120, 16), $"<b>{label}</b>", Color.white);
                     break;
                 case MarkerKind.Item:
-                    Dot(p, 9, ItemColour);
-                    Shadowed(new Rect(p.x - 100, p.y - 22, 200, 16), label, ItemColour);
+                    Dot(p, 28, ItemColour);   // a yellow disc behind the item icons
+                    Shadowed(new Rect(p.x - 100, p.y - 32, 200, 16), label, ItemColour);
                     break;
                 case MarkerKind.Step:
                     Dot(p, 14, StepColour);
@@ -246,6 +257,18 @@ namespace Spy.UI
                     Dot(p, 13 * pulse, Color.white);
                     Dot(p, 9, YouColour);
                     break;
+            }
+        }
+
+        /// <summary>The items' icons in a little row on their pin.</summary>
+        static void DrawIcons(Vector2 p, List<Sprite> icons)
+        {
+            const float size = 22;
+            float x = p.x - icons.Count * size / 2f;
+            foreach (var icon in icons)
+            {
+                if (icon != null) GUI.DrawTexture(new Rect(x, p.y - size / 2f, size, size), icon.texture, ScaleMode.ScaleToFit);
+                x += size;
             }
         }
 

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Spy.Core;
+using Spy.Gadgets;
 using Spy.Missions;
 using Spy.Player;
 using Unity.Netcode;
@@ -34,12 +35,14 @@ namespace Spy.Appearance
         float _walkPhase;
         PlayerMission _mission;
         PlayerIdentity _identity;
+        PlayerTraps _traps;
         Vector3 _bodyRest;
 
         void Awake()
         {
             _mission = GetComponent<PlayerMission>();
             _identity = GetComponent<PlayerIdentity>();
+            _traps = GetComponent<PlayerTraps>();
             if (body != null) _bodyRest = body.transform.localPosition;
         }
 
@@ -113,6 +116,10 @@ namespace Spy.Appearance
             bool busy = _mission != null && _mission.PublicActivity.Value != Activity.None;
 
             float bob = 0f, squash = 0f, tilt = 0f;
+            var effect = _traps != null ? _traps.ActiveEffect : TrapEffect.None;
+            body.color = effect == TrapEffect.BlownUp ? new Color(0.35f, 0.33f, 0.32f) : Color.white;   // sooty
+            if (effect != TrapEffect.None && TrapPose(effect, dt, t)) return;
+
             if (busy)
             {
                 // Rummaging: quick side-to-side wobble with little hops.
@@ -141,6 +148,58 @@ namespace Spy.Appearance
             t.localPosition = _bodyRest + new Vector3(0, bob, 0);
             t.localScale = new Vector3(1f - squash * 0.6f, 1f + squash, 1f);
             t.localRotation = Quaternion.Euler(0, 0, tilt);
+        }
+
+        /// <summary>Slapstick poses for trap effects. Returns false to animate normally (e.g. slowed but walking).</summary>
+        bool TrapPose(TrapEffect effect, float dt, Transform t)
+        {
+            float age = Time.time - _traps.EffectStartedAt;
+            Vector3 offset = Vector3.zero, scale = Vector3.one;
+            float tilt;
+            switch (effect)
+            {
+                case TrapEffect.Tripped:
+                case TrapEffect.Netted:
+                    tilt = Facing == Facing.Left ? -90f : 90f;    // flat on your face
+                    offset = new Vector3(0, 0.35f, 0);
+                    break;
+                case TrapEffect.Slipped:
+                    tilt = age < Gadgets.Gadgets.SlideSeconds ? Mathf.Sin(age * 30f) * 25f : (Facing == Facing.Left ? 90f : -90f);
+                    offset = new Vector3(0, age < Gadgets.Gadgets.SlideSeconds ? 0.05f : 0.35f, 0);
+                    break;
+                case TrapEffect.Punched:
+                    tilt = age < 0.6f ? age * 1400f : 90f;          // spun round, then down
+                    offset = new Vector3(0, age < 0.6f ? 0.3f : 0.35f, 0);
+                    break;
+                case TrapEffect.Squashed:
+                    tilt = 0f;
+                    scale = age < 0.3f ? Vector3.one : new Vector3(1.5f, 0.22f, 1f);   // flattened by the piano
+                    break;
+                case TrapEffect.BlownUp:
+                    tilt = Mathf.Sin(age * 40f) * 4f;
+                    offset = new Vector3(0, Mathf.Max(0, Mathf.Sin(Mathf.Min(age, 0.5f) * Mathf.PI * 2f) * 0.4f), 0);
+                    break;
+                case TrapEffect.Itchy:
+                    _walkPhase += dt * 24f;                          // frantic scratching
+                    tilt = Mathf.Sin(_walkPhase) * 12f;
+                    offset = new Vector3(Mathf.Sin(_walkPhase * 0.5f) * 0.05f, Mathf.Abs(Mathf.Sin(_walkPhase)) * 0.06f, 0);
+                    break;
+                case TrapEffect.Panicked:
+                    _walkPhase += dt * 16f;                          // hopping about
+                    tilt = Mathf.Sin(_walkPhase * 0.5f) * 10f;
+                    offset = new Vector3(0, Mathf.Abs(Mathf.Sin(_walkPhase)) * 0.35f, 0);
+                    break;
+                case TrapEffect.Smoking:
+                    _walkPhase += dt * 20f;
+                    tilt = Mathf.Sin(_walkPhase) * 5f;
+                    return false;
+                default:
+                    return false;   // glued, oiled, stinky: walk as normal (slowly)
+            }
+            t.localPosition = _bodyRest + offset;
+            t.localScale = scale;
+            t.localRotation = Quaternion.Euler(0, 0, tilt);
+            return true;
         }
 
         void ApplySprite()

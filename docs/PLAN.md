@@ -51,6 +51,10 @@ Lobby ─► Briefing ─► Hunt ───────────────�
 - Steps happen at public **mission sites** and take a few seconds in plain view, so a spy at work gives themselves
   away. Some steps change the world for everyone: the vault blows, the Townhouse lock stays picked, the city goes
   dark. Some can only be done when the world allows: the sniper's shot only while the VIP is in the plaza.
+- A mission that can no longer be finished **fails**, and the spy gets **new orders**: a different mission (one they
+  haven't failed, ideally one no rival has), from its first step. The host checks every second for a step still to
+  come that needs a world event that's over and can't recur (the lights come back on before the *Blackout* spy slips
+  away), or a made thing the spy no longer has. Missing items are re-hidden rather than failing anyone.
 - Missions draw from a shared **item pool** (12–16 item types). Each mission needs ~4 items, and missions are generated so
   that every spy shares 1–2 items with at least one rival. Those items are **contested**.
 - Your mission, item list and drop point are known **only to you** (sent privately by the host).
@@ -60,28 +64,46 @@ Lobby ─► Briefing ─► Hunt ───────────────�
 
 ### Searching
 - Items are hidden in **hiding spots** (desks, bins, lockers, car boots, crates), both outside and in building interiors.
-- Searching takes a couple of seconds, and other players can see you doing it, which gives you away.
+- Searching is a short **rummage mini-game**, and other players can see you doing it, which gives you away.
+- Every mission step is a mini-game that suits it (lockpick, safe dial, wiring, assembly, steady hand, slipping away).
+  Mistakes cost time, never the action. The host decides when the action may finish (a minimum time, still in place,
+  still carrying what it needs); the client only says when you've finished playing.
 - Hiding-spot contents live only on the host. A client learns what's inside only by searching it.
 
-### Traps
-- Each spy carries a **trap kit** with limited charges that recharge slowly or at their safehouse.
-- Trap types (first set):
-  | Trap | Effect |
-  |---|---|
-  | **Tripwire** (doorways, alleys) | Comic fall, stunned for a few seconds |
-  | **Glue / oil slick** | Heavy slow for a few seconds |
-  | **Rigged hiding spot** | Booby-trap a container; whoever searches it gets a comic "death" |
-  | **Explosive package** (rare) | Comic "death" in a small radius |
+### Traps (gadgets)
+- Traps come from **gadgets** found in hiding spots, alongside mission items. As many gadgets are hidden at once as
+  there are spies in the match; each one picked up is replaced by a new random gadget elsewhere after 30 seconds.
+- A spy carries **one gadget at a time** (finding another swaps them: yours goes back in the spot) and presses **G** to
+  set it. Setting a trap takes a few seconds and shows *up to something…* overhead, like a mission step.
+- Fifteen gadgets (`Scripts/Gadgets/Gadgets.cs`, art in `Resources/Gadgets`, contact sheet `docs/gadget-art.png`):
+  | Gadget | Placed | What it does |
+  |---|---|---|
+  | **Tripwire spool** | At your feet | Flat on your face, stunned 3 s |
+  | **Banana crate** | At your feet | Skid along the way you were going, then sit dazed |
+  | **Bear-hug net** | At your feet | Tangled 4 s; mashing Use gets you out sooner |
+  | **Wind-up mice** | At your feet | Hopping about in panic, can't use anything |
+  | **Glue pot** | At your feet | Stuck to a crawl (30% speed), no running, 6 s |
+  | **Oil can** | At your feet | Sliding about like on ice, 5 s |
+  | **Itching powder** | Rigs a hiding spot | Whoever searches it scratches wildly: slow and conspicuous |
+  | **Stink bomb** | At your feet | Slowed, with a green cloud following you, 8 s |
+  | **Jack-in-the-box** | Rigs a hiding spot | Comic death: punched across the street |
+  | **Fake parcel** | A lure on the ground | Looks exactly like a dropped parcel of loot; picking it up: comic death |
+  | **Piano rope** | By a doorway (slow to set) | Comic death: squashed flat |
+  | **Exploding cigar** | Rigs a hiding spot | A lit cigar: get 3 tiles clear in 3 s or it's a comic death |
+  | **Magnifying glass** | Used with G | Shows every rival trap within 7 tiles for 10 s |
+  | **Defusing kit** | Carried | Senses traps within 2 tiles; disarm one (E) and it becomes your gadget |
+  | **Spare umbrella** | Carried | Takes the next trap that would get you |
 - Placed traps are **invisible to everyone except their owner**. The host doesn't send them to other clients, so a
-  hacked client can't reveal them.
-- **"Death":** play the death animation, drop all carried items on the spot, respawn at your safehouse after a few
-  seconds.
-- NPCs never trigger traps (so a trap can't be revealed by watching a pedestrian).
-- Limits on trap density near drop points and safehouses prevent griefing.
+  hacked client can't reveal them. You can pack your own trap back up (E) if your hands are free.
+- **"Death":** a slapstick pose (punched, sooty, flattened) for 2.5 seconds, everything you carry drops in a parcel
+  where you fell (anyone can open it and take what they need; unclaimed items go back into hiding after 90 seconds),
+  then you're back at your **safehouse** (your spawn point). Things you've made stay with you.
+- Traps never spring on their owner or on NPCs (so a trap can't be revealed by watching a pedestrian).
+- Traps can't be set within 3 tiles of a drop point or safehouse, or within 1.5 tiles of another trap. Untouched traps
+  fall apart after 4 minutes.
 - **Alleys are trap territory by design.** They're deliberately tight (2.4 tiles, three player widths, with props
   narrowing the lane further), so a trap in an alley is hard to dodge. That makes alleys risky shortcuts between
-  streets. Counterplay to decide in M4: every block can be walked around by road, plus perhaps a gadget or tell
-  (a glint, a disturbed prop) that hints at a trap ahead.
+  streets; every block can be walked around by road, and the magnifying glass and defusing kit are the counters.
 
 ### Blending in
 - Players and NPCs share one **appearance pool** (body + outfit + hat + colour). Each spy gets a random townsperson look.
@@ -133,7 +155,7 @@ Netcode loads scenes for all players together, so per-player scene loading doesn
 | Mission progress | You only, plus an anonymous "a spy has delivered 3/4" alert to everyone for tension (to decide) |
 
 ### Authority
-- The host validates every action: searching (range, duration), pickups, deliveries, trap placement (charges, spacing
+- The host validates every action: searching (range, minimum duration, mini-game finished), pickups, deliveries, trap placement (charges, spacing
   rules) and trap triggers.
 - Movement stays owner-authoritative with host speed checks (sprint speed included). Speed checks were planned for M2;
   they now arrive with M4.
@@ -183,8 +205,8 @@ Assets/_Project/
 | M0 | ✅ **Setup** | Unity 6 project, URP 2D, packages, Git/LFS, CI | done |
 | M1 | ✅ **Net prototype** | Relay + Lobby by code, synced movement, names/colours, greybox | done |
 | M2 | ✅ **City & buildings** | Tilemap greybox city, 3 enterable buildings, door portals + fade, Area system, area-based network visibility, camera bounds | 3–4 wk |
-| M3 | **Missions & items** | Item/mission data, secret mission assignment, hiding spots + timed search, inventory, contested copies + respawn, drop-point delivery, win + time-limit tiebreak, match flow (lobby → briefing → hunt → results). *Done in greybox: 8 missions with steps (prepare → job → getaway), 4 items each, 25 item types, mission sites, a locked Townhouse, public world events (VIP visits, vault explosion, blackout), and a city map (M) marking you, your next step and your item hints. Next: playtest with several players, a proper briefing/results UI, and an anonymous "a spy is on their last step" alert* | 3–4 wk |
-| M4 | **Traps & respawn** | Trap kit + 3–4 trap types, placement rules, owner-only visibility, stun/slow/"death" (placeholder animation), item drop on death, safehouse respawn, sprint + host speed checks | 3 wk |
+| M3 | **Missions & items** | Item/mission data, secret mission assignment, hiding spots + timed search, inventory, contested copies + respawn, drop-point delivery, win + time-limit tiebreak, match flow (lobby → briefing → hunt → results). *Done in greybox: 8 missions with steps (prepare → job → getaway), 4 items each, 25 item types, mission sites, a locked Townhouse, public world events (VIP visits, vault explosion, blackout), an on-screen inventory, a city map (M) marking you, your next step and your item hints with your mission papers in an open briefcase beside it, a room menu that tucks away to an icon (Tab), and mini-games for searching and every mission step (7 games). Next: playtest with several players, a proper briefing/results UI, and an anonymous "a spy is on their last step" alert* | 3–4 wk |
+| M4 | **Traps & respawn** | Gadgets found in hiding spots, 12 trap types + 3 counter-gadgets, placement rules, owner-only visibility, stun/slow/"death", item drop on death, safehouse respawn, sprint + host speed checks. *Done in greybox: all 15 gadgets with art, code-driven slapstick poses and effect sprites. Next: playtest with several players, sounds, host speed checks* | 3 wk |
 | M5 | **NPCs & blending in** | NPC crowd (waypoints + grid A*, enter/exit buildings), shared appearance pool (*started: 7 chibi townsfolk looks with front/side/back views shared by players and NPCs; 20 host-simulated pedestrians walking a generated pavement route graph with A*, lanes, spacing and window-shopping stops. Spies now walk at pedestrian pace (3 tiles/s) and can run (5.5). Next: entering buildings, reduced sync rate*), players disguised as townsfolk, no world name tags, disguise shop | 3–4 wk |
 | M6 | **First playable** | Playtests with 4–8 players (PC + Android), balance (map size, items, charges, timers), quick-chat / text chat, NPC performance budget | 2–3 wk |
 | M7 | **Art pass** | Character rig + outfit layers, city tileset, interiors, comic trap/death animations, UI skin, audio | 5–7 wk |

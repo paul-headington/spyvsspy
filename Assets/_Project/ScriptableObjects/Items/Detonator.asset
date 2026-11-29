@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Detonator
   color: {r: 1, g: 0.7019608, b: 0, a: 1}
+  icon: {fileID: 21300000, guid: be13c88a82d3e634f8dda048bdb308c0, type: 3}

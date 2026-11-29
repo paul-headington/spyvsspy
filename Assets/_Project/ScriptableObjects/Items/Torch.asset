@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Torch
   color: {r: 1, g: 0.94509804, b: 0.4627451, a: 1}
+  icon: {fileID: 21300000, guid: 24a924dcce03d034ba6716993ab747a3, type: 3}

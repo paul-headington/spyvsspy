@@ -14,3 +14,4 @@ MonoBehaviour:
   m_EditorClassIdentifier: Spy.Runtime::Spy.Missions.ItemDefinition
   displayName: Crowbar
   color: {r: 0.7764706, g: 0.15686275, b: 0.15686275, a: 1}
+  icon: {fileID: 21300000, guid: 10ec384363e68a245a8ae2922ae8a2d1, type: 3}

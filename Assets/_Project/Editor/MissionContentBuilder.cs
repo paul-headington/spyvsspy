@@ -200,11 +200,48 @@ namespace Spy.EditorTools
             }
             catalog.items = LoadAll<ItemDefinition>(ItemDir);
             catalog.missions = LoadAll<MissionDefinition>(MissionDir);
+            AssignIcons(catalog);
             EditorUtility.SetDirty(catalog);
 
             EnsurePlayerComponents();
             AssetDatabase.SaveAssets();
             Debug.Log($"[Missions] Catalog: {catalog.items.Length} items, {catalog.missions.Length} missions");
+        }
+
+        public const string IconDir = "Assets/_Project/Art/Items/";
+
+        /// <summary>Icon file for an item or made thing: "Wire cutters" → Art/Items/wire-cutters.png.</summary>
+        public static string IconPath(string name) => IconDir + name.ToLowerInvariant().Replace(' ', '-') + ".png";
+
+        /// <summary>Gives every item, and every thing a mission step makes, its icon from Art/Items (if it has one).</summary>
+        static void AssignIcons(MissionCatalog catalog)
+        {
+            foreach (var item in catalog.items)
+            {
+                item.icon = ImportIcon(IconPath(item.displayName));
+                EditorUtility.SetDirty(item);
+            }
+            catalog.madeThings = catalog.missions
+                .SelectMany(m => m.steps).Select(s => s.produces).Where(p => !string.IsNullOrEmpty(p)).Distinct()
+                .Select(p => new MissionCatalog.MadeThing { name = p, icon = ImportIcon(IconPath(p)) }).ToArray();
+        }
+
+        static Sprite ImportIcon(string path)
+        {
+            if (!File.Exists(path)) return null;
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (importer == null) { AssetDatabase.ImportAsset(path); importer = (TextureImporter)AssetImporter.GetAtPath(path); }
+            if (importer.textureType != TextureImporterType.Sprite || !importer.mipmapEnabled)
+            {
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.alphaIsTransparency = true;
+                importer.mipmapEnabled = true;   // drawn small on the HUD
+                importer.filterMode = FilterMode.Trilinear;
+                importer.textureCompression = TextureImporterCompression.CompressedHQ;
+                importer.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
         }
 
         static T[] LoadAll<T>(string dir) where T : Object =>
